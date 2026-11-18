@@ -27,20 +27,21 @@ export function studentFeedUrl(value: string): string {
 }
 
 export function studentFeedContent(value: unknown): string {
-  if (
-    !value ||
-    typeof value !== "object" ||
-    !("content" in value) ||
-    typeof value.content !== "string"
-  )
+  const content =
+    typeof value === "string"
+      ? value
+      : value && typeof value === "object" && "content" in value
+        ? value.content
+        : undefined;
+  if (typeof content !== "string")
     throw new Error(
       "Le service n’a pas renvoyé de calendrier. Vous pouvez importer le fichier .ics.",
     );
-  if (new TextEncoder().encode(value.content).byteLength > MAX_ICS_BYTES)
+  if (new TextEncoder().encode(content).byteLength > MAX_ICS_BYTES)
     throw new Error(
       "Le calendrier dépasse 2 Mo. Exportez une période plus courte.",
     );
-  return value.content;
+  return content;
 }
 export interface CalendarPreview {
   events: StudentCalendarEvent[];

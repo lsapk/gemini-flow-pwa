@@ -14,7 +14,7 @@ export function calendarFeedUrl(value: unknown, configuredHosts: string | undefi
 export const icalHandler = endpoint(async (req) => {
   await authenticate(req);
   const body = await jsonBody(req, 4096);
-  const url = calendarFeedUrl(body.url, Deno.env.get("ICS_ALLOWED_HOSTS"));
+  const url = calendarFeedUrl(body.url, Deno.env.get("ICS_ALLOWED_HOSTS") ?? "edt.univ-lyon1.fr");
   let upstream: Response;
   try {
     upstream = await fetch(url, { redirect: "error", headers: { Accept: "text/calendar, text/plain;q=0.5", "User-Agent": "Deepflow-Calendar/1.0" }, signal: AbortSignal.timeout(12000) });

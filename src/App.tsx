@@ -16,12 +16,16 @@ import {
   Route,
   Navigate,
   Outlet,
+  Link,
   useLocation,
 } from "react-router-dom";
 import { ThemeProvider } from "next-themes";
 import { AuthProvider, useAuth } from "@/hooks/useAuth";
 import AppLayout from "@/components/layout/AppLayout";
 import Index from "@/pages/Index";
+import Journal from "@/pages/Journal";
+import TaskReminders from "@/components/layout/TaskReminders";
+import { useOnline } from "@/hooks/useOnline";
 
 const Calendar = lazy(() => import("@/pages/Calendar"));
 const Admin = lazy(() => import("@/pages/Admin"));
@@ -37,7 +41,6 @@ const Dashboard = lazy(() => import("@/pages/Dashboard"));
 const Tasks = lazy(() => import("@/pages/Tasks"));
 const Habits = lazy(() => import("@/pages/Habits"));
 const Focus = lazy(() => import("@/pages/Focus"));
-const Journal = lazy(() => import("@/pages/Journal"));
 const Goals = lazy(() => import("@/pages/Goals"));
 
 const Analysis = lazy(() => import("@/pages/Analysis"));
@@ -71,13 +74,65 @@ function ProtectedLayout() {
   const location = useLocation();
   if (isLoading) return <Loading />;
   if (!user)
-    return <Navigate to="/login" state={{ from: location.pathname }} replace />;
+    return (
+      <Navigate
+        to="/login"
+        state={{ from: location.pathname + location.search + location.hash }}
+        replace
+      />
+    );
   return (
     <AppLayout key={user.id}>
-      <Outlet />
+      <TaskReminders userId={user.id} />
+      <ErrorBoundary key={location.pathname}>
+        <Suspense fallback={<Loading />}>
+          <Outlet />
+        </Suspense>
+      </ErrorBoundary>
     </AppLayout>
   );
 }
+
+function PaymentReturn({ result }: { result: "success" | "cancelled" }) {
+  return <Navigate to={`/settings?payment=${result}#subscription`} replace />;
+}
+
+function LegacyFeature({ target, feature }: { target: string; feature: string }) {
+  const { search, hash } = useLocation();
+  const autopilot = feature === "Autopilot";
+  return (
+    <section className="panel mx-auto max-w-xl space-y-4 p-6">
+      <h1 className="text-xl font-semibold">{feature}</h1>
+      <p className="text-sm text-muted-foreground">
+        Retrouvez {autopilot ? "les suggestions dans l’assistant IA" : "vos progrès dans Objectifs"}.
+      </p>
+      <Link className="text-primary underline" to={{ pathname: target, search, hash }}>
+        {autopilot ? "Ouvrir l’assistant IA" : "Ouvrir Objectifs"}
+      </Link>
+    </section>
+  );
+}
+function LoadFailure() {
+  const online = useOnline();
+  return (
+    <div role="alert" className="mx-auto max-w-md p-10">
+      <h1 className="text-2xl font-semibold">
+        {online ? "Cet écran n’a pas pu s’afficher." : "Cet écran nécessite une connexion."}
+      </h1>
+      <p className="my-4 text-muted-foreground">
+        {online ? "Rechargez la page pour réessayer." : "Rechargez la page au retour de la connexion."}
+      </p>
+      <button
+        className="rounded-xl bg-primary px-4 py-3 text-primary-foreground disabled:opacity-50"
+        disabled={!online}
+        onClick={() => window.location.reload()}
+      >
+        Recharger
+      </button>
+    </div>
+  );
+}
+
 class ErrorBoundary extends Component<
   { children: ReactNode },
   { failed: boolean }
@@ -90,24 +145,7 @@ class ErrorBoundary extends Component<
     /* Never log user content. */
   }
   render() {
-    if (this.state.failed)
-      return (
-        <div role="alert" className="mx-auto max-w-md p-10">
-          <h1 className="text-2xl font-semibold">
-            Cet écran n’a pas pu s’afficher.
-          </h1>
-          <p className="my-4 text-muted-foreground">
-            Rechargez la page pour réessayer. Vos données enregistrées sont
-            conservées.
-          </p>
-          <button
-            className="rounded-xl bg-primary px-4 py-3 text-primary-foreground"
-            onClick={() => window.location.reload()}
-          >
-            Recharger
-          </button>
-        </div>
-      );
+    if (this.state.failed) return <LoadFailure />;
     return this.props.children;
   }
 }
@@ -157,11 +195,11 @@ export default function App() {
                         />
                         <Route
                           path="/autopilot"
-                          element={<Navigate to="/ai-assistant" replace />}
+                          element={<LegacyFeature target="/ai-assistant" feature="Autopilot" />}
                         />
                         <Route
                           path="/auto-pilot"
-                          element={<Navigate to="/ai-assistant" replace />}
+                          element={<LegacyFeature target="/ai-assistant" feature="Autopilot" />}
                         />
                         <Route path="/admin" element={<Admin />} />
                         <Route path="/developers" element={<Developers />} />
@@ -183,8 +221,10 @@ export default function App() {
                         <Route path="/profile" element={<Profile />} />
                         <Route
                           path="/badges"
-                          element={<Navigate to="/goals" replace />}
+                          element={<LegacyFeature target="/goals" feature="Badges" />}
                         />
+                        <Route path="/payment-success" element={<PaymentReturn result="success" />} />
+                        <Route path="/payment-canceled" element={<PaymentReturn result="cancelled" />} />
                         <Route path="/settings" element={<Settings />} />
                       </Route>
                       <Route path="*" element={<NotFound />} />

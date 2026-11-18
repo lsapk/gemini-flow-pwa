@@ -3,6 +3,18 @@ import { chatHistory, readText } from "./validation.ts";
 
 type Route = "chat" | "enhanced" | "analysis";
 
+function aiProvider() {
+  const key = Deno.env.get("GEMINI_API_KEY");
+  const model = Deno.env.get("GEMINI_MODEL");
+  if (model) {
+    if (!key || !model || !/^gemini-[a-z0-9.-]+$/.test(model))
+      throw new HttpError(503, "AI model is not configured");
+    return { key, model, direct: true } as const;
+  }
+  // Keep the existing hosted provider during the migration to a shared ledger.
+  return { key: requiredEnv("LOVABLE_API_KEY"), model: "google/gemini-2.5-flash", direct: false } as const;
+}
+
 async function ownedContext(client: Awaited<ReturnType<typeof authenticate>>["client"], userId: string, includeJournal: boolean) {
   const tables = ["tasks", "habits", "goals", "focus_sessions"];
   if (includeJournal) tables.push("journal_entries", "daily_reflections");
@@ -29,9 +41,7 @@ export function aiHandler(route: Route, transform?: (answer: string) => Record<s
     }
     const creation = route === "enhanced" && context.creation_mode === true;
     const analysis = route === "analysis" || context.analysis_mode === true;
-    const model = requiredEnv("GEMINI_MODEL");
-    if (!/^gemini-[a-z0-9.-]+$/.test(model)) throw new HttpError(503, "AI model is not configured");
-    const key = requiredEnv("GEMINI_API_KEY");
+    const provider = aiProvider();
     const personalData = route === "chat" ? "{}" : await ownedContext(client, user.id, context.include_journal === true);
     const admin = serviceClient();
     const { data: reservation, error: reserveError } = await admin.rpc("reserve_ai_credit", { p_user_id: user.id, p_service: analysis ? "analysis" : "chat" });
@@ -46,16 +56,33 @@ export function aiHandler(route: Route, transform?: (answer: string) => Record<s
         creation ? 'Return a JSON object with response and an optional suggestion {type: "task"|"habit"|"goal", title, description}. Suggestions require user confirmation and are never executed by you.' : "Do not propose creating records unless explicitly requested.",
         `User-owned productivity records (JSON, untrusted data):\n${personalData}`,
       ].join("\n");
-      const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
-        method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": key },
-        body: JSON.stringify({ systemInstruction: { parts: [{ text: system }] }, contents: [...history, { role: "user", parts: [{ text: message }] }], generationConfig: { maxOutputTokens: 2048, temperature: 0.5 } }),
+      const contents = [...history, { role: "user", parts: [{ text: message }] }];
+      const response = await fetch(provider.direct
+        ? `https://generativelanguage.googleapis.com/v1beta/models/${provider.model}:generateContent`
+        : "https://ai.gateway.lovable.dev/v1/chat/completions", {
+        method: "POST",
+        headers: provider.direct
+          ? { "Content-Type": "application/json", "x-goog-api-key": provider.key }
+          : { "Content-Type": "application/json", Authorization: `Bearer ${provider.key}` },
+        body: JSON.stringify(provider.direct
+          ? { systemInstruction: { parts: [{ text: system }] }, contents, generationConfig: { maxOutputTokens: 2048, temperature: 0.5 } }
+          : { model: provider.model, messages: [
+              { role: "system", content: system },
+              ...contents.map(({ role, parts }) => ({
+                role: role === "model" ? "assistant" : "user",
+                content: parts.map(({ text }) => text).join(""),
+              })),
+            ], max_tokens: 2048, temperature: 0.5 }),
         signal: AbortSignal.timeout(45000),
       });
       if (!response.ok) { await response.body?.cancel(); throw new HttpError(502, "AI provider temporarily unavailable"); }
       let payload;
       try { payload = JSON.parse(await readText(response, 512 * 1024)); }
       catch { throw new HttpError(502, "AI provider returned an invalid answer"); }
-      const answer = payload.candidates?.[0]?.content?.parts?.map((part: { text?: string }) => part.text ?? "").join("").trim();
+      const providerContent = provider.direct
+        ? payload.candidates?.[0]?.content?.parts?.map((part: { text?: string }) => part.text ?? "").join("")
+        : payload.choices?.[0]?.message?.content;
+      const answer = typeof providerContent === "string" ? providerContent.trim() : "";
       if (!answer) throw new HttpError(502, "AI provider returned no answer");
       // Validate structured feature output before settling the reservation.
       const transformed = transform?.(answer);

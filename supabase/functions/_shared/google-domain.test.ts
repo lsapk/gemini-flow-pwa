@@ -202,6 +202,10 @@ test("Google export reopens completed tasks and clears absent due dates", () => 
   );
   assert.equal(exportTask(task, userId).due, "2026-11-03T00:00:00.000Z");
   assert.equal(
+    exportTask({ ...task, due_date: "2026-11-03T23:30:00.000Z" }, userId).due,
+    "2026-11-04T00:00:00.000Z",
+  );
+  assert.equal(
     exportTask({ ...task, completed: true }, userId).status,
     "completed",
   );

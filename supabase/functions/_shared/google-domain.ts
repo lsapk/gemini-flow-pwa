@@ -274,6 +274,7 @@ export function eventRequestId(value: unknown): string {
 
 export interface RemoteTask {
   id: string;
+  etag?: string;
   title?: string;
   notes?: string;
   due?: string;
@@ -295,6 +296,14 @@ export function taskMarker(userId: string, taskId: string): string {
   return `[deepflow:${userId}:${taskId}]`;
 }
 
+export function taskMarkerId(userId: string, notes?: string): string | null {
+  const uuid = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
+  const marker = notes?.match(
+    new RegExp(`\\[deepflow:${userId}:(${uuid})\\]`, "i"),
+  );
+  return marker?.[1].toLowerCase() || null;
+}
+
 export function removeMarker(notes: string): string {
   return notes
     .replace(/\n?\[deepflow:[0-9a-f-]{36}:[0-9a-f-]{36}\]/gi, "")
@@ -308,10 +317,17 @@ export function importTask(task: RemoteTask) {
       "Cette tâche Google a été supprimée.",
       "deleted_task",
     );
+  const dueDate = task.due?.match(/^\d{4}-\d{2}-\d{2}/)?.[0] || null;
+  if (task.due && !Number.isFinite(eventDate(dueDate)))
+    throw new GoogleError(
+      400,
+      "La date de cette tâche Google est invalide.",
+      "invalid_task_date",
+    );
   return {
     title: task.title?.trim() || "Tâche Google sans titre",
     description: removeMarker(task.notes || "") || null,
-    due_date: task.due?.match(/^\d{4}-\d{2}-\d{2}/)?.[0] || null,
+    due_date: dueDate,
     completed: task.status === "completed",
   };
 }
@@ -328,7 +344,13 @@ export function exportTask(task: LocalTask, userId: string) {
       "task_too_long",
     );
   }
-  const date = task.due_date?.match(/^\d{4}-\d{2}-\d{2}/)?.[0];
+  const date = taskDueDate(task.due_date);
+  if (task.due_date && !date)
+    throw new GoogleError(
+      400,
+      "La date de cette tâche Deepflow est invalide.",
+      "invalid_task_date",
+    );
   return {
     title: task.title,
     notes: `${removeMarker(task.description || "")}\n${marker}`.trim(),
@@ -338,15 +360,38 @@ export function exportTask(task: LocalTask, userId: string) {
   };
 }
 
-export async function taskFingerprint(task: LocalTask): Promise<string> {
+const parisDateFormatter = new Intl.DateTimeFormat("sv-SE", {
+  timeZone: "Europe/Paris",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
+
+function taskDueDate(value: string | null): string | null {
+  if (!value || !Number.isFinite(eventDate(value.slice(0, 10)))) return null;
+  if (value.length === 10) return value;
+  if (!/(?:Z|[+-]\d{2}:\d{2})$/.test(value)) return null;
+  const instant = Date.parse(value);
+  return Number.isFinite(instant) ? parisDateFormatter.format(instant) : null;
+}
+
+function fingerprintWithDate(task: LocalTask, date: string | null) {
   return sha256(
     JSON.stringify([
       task.title,
       task.description || null,
-      task.due_date?.slice(0, 10) || null,
+      date,
       task.completed,
     ]),
   );
+}
+
+export function legacyTaskFingerprint(task: LocalTask): Promise<string> {
+  return fingerprintWithDate(task, task.due_date?.slice(0, 10) || null);
+}
+
+export async function taskFingerprint(task: LocalTask): Promise<string> {
+  return `v2:${await fingerprintWithDate(task, taskDueDate(task.due_date))}`;
 }
 
 export function cookieValue(

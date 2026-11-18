@@ -111,6 +111,9 @@ export default function Tasks() {
       client.invalidateQueries({ queryKey: ["tasks", user?.id] }),
       client.invalidateQueries({ queryKey: ["subtasks", user?.id] }),
       client.invalidateQueries({ queryKey: ["overview", user?.id] }),
+      client.invalidateQueries({ queryKey: ["analytics", user?.id] }),
+      client.invalidateQueries({ queryKey: ["due-reminders", user?.id] }),
+      client.invalidateQueries({ queryKey: ["calendar-local", user?.id] }),
     ]);
   };
   const toggle = async (id: string, completed: boolean) => {

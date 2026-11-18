@@ -19,12 +19,12 @@ async function worker() {
     caches: {
       keys: async () => ["deepflow-data-v4", "unrelated-application"],
       delete: async (key) => removed.push(key),
-      match: async (path) =>
-        path === "/offline.html"
-          ? new Response("Offline public screen")
-          : undefined,
       open: async () => ({
         addAll: async (paths) => cached.push(...paths),
+        match: async (path) =>
+          path === "/offline.html"
+            ? new Response("Offline public screen")
+            : undefined,
         put: async (request) => cached.push(request.url),
       }),
     },
@@ -43,18 +43,30 @@ test("service worker never intercepts auth/API/callback/credentialed requests", 
   for (const [path, headers] of [
     ["/auth/v1/token", {}],
     ["/functions/v1/google-api", {}],
+    ["/oauth/consent", {}],
+    ["/update-password", {}],
     ["/assets/file.js?access_token=private", {}],
     ["/assets/file.js", { authorization: "Bearer private" }],
   ]) {
     let intercepted = false;
     handlers.get("fetch")({
-      request: new Request(`https://deepflow.example${path}`, { headers }),
+      request: { url: `https://deepflow.example${path}`, headers: new Headers(headers), method: "GET", mode: "navigate" },
       respondWith: () => {
         intercepted = true;
       },
     });
     assert.equal(intercepted, false);
   }
+  assert.deepEqual(cached, []);
+});
+test("offline document navigation falls back to the public screen without caching workspace content", async () => {
+  const { handlers, cached } = await worker();
+  let response;
+  handlers.get("fetch")({
+    request: { url: "https://deepflow.example/journal", headers: new Headers(), method: "GET", mode: "navigate" },
+    respondWith: (promise) => { response = promise; },
+  });
+  assert.equal(await (await response).text(), "Offline public screen");
   assert.deepEqual(cached, []);
 });
 test("cache activation removes old private Deepflow caches and preserves other applications", async () => {

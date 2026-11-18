@@ -23,10 +23,11 @@ import {
   eventVersion,
   exportTask,
   importTask,
+  legacyTaskFingerprint,
   resourceId,
   sha256,
   taskFingerprint,
-  taskMarker,
+  taskMarkerId,
   type LocalTask,
   type RemoteTask,
 } from "../_shared/google-domain.ts";
@@ -38,6 +39,48 @@ interface TaskMap {
   local_fingerprint: string | null;
 }
 const batchSize = 40;
+
+type TaskSkip = "conflict" | "invalid" | "assigned";
+type TaskTransfer = {
+  title: string;
+  apply: () => Promise<TaskSkip | undefined>;
+};
+type StoredTask = LocalTask & {
+  repeat_interval: string | null;
+  reminder_at: string | null;
+};
+
+function matchesStoredFingerprint(current: string, stored?: string | null) {
+  return Boolean(stored && (current === stored || current === `v2:${stored}`));
+}
+
+async function ownedTasks(db: ReturnType<typeof admin>, userId: string) {
+  const tasks: StoredTask[] = [];
+  for (let offset = 0; ; offset += 500) {
+    const { data, error } = await db
+      .from("tasks")
+      .select(
+        "id,title,description,due_date,completed,repeat_interval,reminder_at",
+      )
+      .eq("user_id", userId)
+      .order("id")
+      .range(offset, offset + 499);
+    if (error)
+      throw new GoogleError(
+        500,
+        "Impossible de charger vos tâches Deepflow.",
+        "storage_error",
+      );
+    tasks.push(...(data || []));
+    if (tasks.length > 20000)
+      throw new GoogleError(
+        413,
+        "Votre espace contient trop de tâches pour un transfert en une opération.",
+        "list_too_large",
+      );
+    if ((data || []).length < 500) return tasks;
+  }
+}
 
 interface CalendarEvent {
   id: string;
@@ -88,125 +131,269 @@ async function syncTasks(
   // Include completed/hidden items: first-party Google clients hide completed tasks by default.
   const remote = await googlePages<RemoteTask>(
     token,
-    `${baseUrl}?maxResults=100&showCompleted=true&showHidden=true&showDeleted=true`,
+    `${baseUrl}?maxResults=100&showCompleted=true&showHidden=true&showDeleted=true&showAssigned=true`,
     20000,
   );
-  const maps = await store<TaskMap[]>(db, "maps_get", userId, {
+  const scope = {
     subject: linked.google_subject,
     list_id: listId,
-  });
+  };
+  const [maps, local] = await Promise.all([
+    store<TaskMap[]>(db, "maps_get", userId, scope),
+    ownedTasks(db, userId),
+  ]);
   const byRemote = new Map(maps.map((map) => [map.google_task_id, map]));
   const byLocal = new Map(maps.map((map) => [map.local_task_id, map]));
-  let transferred = 0;
-  let remaining = 0;
-  let skippedDeleted = 0;
+  const transfers: TaskTransfer[] = [];
+  const skipped = { conflict: 0, invalid: 0, assigned: 0 };
+  const examples: { reason: TaskSkip; title: string }[] = [];
+  function skip(reason: TaskSkip, title: string) {
+    skipped[reason]++;
+    if (examples.filter((example) => example.reason === reason).length < 3)
+      examples.push({ reason, title: title.slice(0, 120) });
+  }
 
   if (direction === "pull") {
+    const tasksById = new Map(local.map((task) => [task.id, task]));
     for (const task of remote) {
-      if (task.deleted) {
-        skippedDeleted++;
-        continue;
-      }
+      if (task.deleted) continue;
       const mapping = byRemote.get(task.id);
       if (mapping && task.updated && mapping.remote_updated === task.updated)
         continue;
-      if (transferred >= batchSize || Date.now() > deadline) {
-        remaining++;
+      if (!task.id) {
+        skip("invalid", task.title || "Tâche Google sans titre");
         continue;
       }
-      const fields = importTask(task);
-      const hint = task.notes?.match(
-        new RegExp(`\\[deepflow:${userId}:([0-9a-f-]{36})\\]`, "i"),
-      )?.[1];
-      await store<string>(db, "task_import", userId, {
-        subject: linked.google_subject,
-        list_id: listId,
-        remote_id: task.id,
-        remote_updated: task.updated || null,
-        fields,
-        local_hint: hint || null,
-        fingerprint: await taskFingerprint({ id: "", ...fields }),
+      let fields: ReturnType<typeof importTask>;
+      try {
+        fields = importTask(task);
+      } catch (error) {
+        if (!(
+          error instanceof GoogleError && error.code === "invalid_task_date"
+        ))
+          throw error;
+        skip("invalid", task.title || "Tâche Google sans titre");
+        continue;
+      }
+      const hint = taskMarkerId(userId, task.notes);
+      const snapshot = tasksById.get(mapping?.local_task_id || hint || "");
+      const fingerprint = await taskFingerprint({ id: "", ...fields });
+      const storedFingerprint = mapping?.local_fingerprint;
+      const remoteUnchanged = matchesStoredFingerprint(
+        fingerprint,
+        storedFingerprint,
+      );
+      let mappingOnly = false;
+      let preserveLegacyDue = false;
+      if (snapshot) {
+        const localFingerprint = await taskFingerprint(snapshot);
+        const matchesLegacy = Boolean(
+          storedFingerprint &&
+          !storedFingerprint.startsWith("v2:") &&
+          storedFingerprint === (await legacyTaskFingerprint(snapshot)),
+        );
+        if (
+          (!mapping && byLocal.has(snapshot.id)) ||
+          (localFingerprint !== fingerprint &&
+            !matchesStoredFingerprint(localFingerprint, storedFingerprint) &&
+            !matchesLegacy &&
+            !remoteUnchanged)
+        ) {
+          skip("conflict", fields.title);
+          continue;
+        }
+        // A pre-Paris export may still have yesterday's UTC date in Google.
+        preserveLegacyDue =
+          matchesLegacy && fields.due_date === snapshot.due_date?.slice(0, 10);
+        mappingOnly = localFingerprint !== fingerprint && remoteUnchanged;
+      }
+      if (
+        !mappingOnly &&
+        fields.due_date === null &&
+        (snapshot?.repeat_interval || snapshot?.reminder_at)
+      ) {
+        skip("invalid", fields.title);
+        continue;
+      }
+      transfers.push({
+        title: fields.title,
+        apply: async () => {
+          const { data, error } = await db.rpc("google_task_import_guarded", {
+            p_user_id: userId,
+            p_payload: {
+              ...scope,
+              remote_id: task.id,
+              remote_updated: task.updated || null,
+              fields,
+              local_hint: hint,
+              local_snapshot: snapshot || null,
+              mapping_only: mappingOnly,
+              preserve_legacy_due: preserveLegacyDue,
+              fingerprint,
+            },
+          });
+          if (error?.code === "23514") return "invalid";
+          if (error)
+            throw new GoogleError(
+              500,
+              "Impossible d’enregistrer les tâches importées. Réessayez.",
+              "storage_error",
+            );
+          if (data === null) return "conflict";
+        },
       });
-      transferred++;
     }
   } else {
-    // Read all owned tasks with pagination; never silently truncate at PostgREST's row limit.
-    const local: LocalTask[] = [];
-    for (let offset = 0; ; offset += 500) {
-      const { data, error } = await db
-        .from("tasks")
-        .select("id,title,description,due_date,completed")
-        .eq("user_id", userId)
-        .order("id")
-        .range(offset, offset + 499);
-      if (error)
-        throw new GoogleError(
-          500,
-          "Impossible de charger vos tâches Deepflow.",
-          "storage_error",
-        );
-      local.push(...(data || []));
-      if ((data || []).length < 500) break;
-      if (local.length >= 20000)
-        throw new GoogleError(
-          413,
-          "Votre espace contient trop de tâches pour un transfert en une opération.",
-          "list_too_large",
-        );
-    }
-    const remoteById = new Map(
-      remote.filter((task) => !task.deleted).map((task) => [task.id, task]),
-    );
-    // A stable marker recovers an INSERT whose Google response arrived but whose DB write failed.
+    const remoteById = new Map(remote.map((task) => [task.id, task]));
     const byMarker = new Map<string, RemoteTask>();
-    for (const task of remote.filter((entry) => !entry.deleted)) {
-      const match = task.notes?.match(
-        new RegExp(`\\[deepflow:${userId}:([0-9a-f-]{36})\\]`, "i"),
-      );
-      if (match) byMarker.set(match[1], task);
+    for (const task of remote) {
+      if (task.deleted || byRemote.has(task.id)) continue;
+      const markedId = taskMarkerId(userId, task.notes);
+      if (markedId) byMarker.set(markedId, task);
     }
     for (const task of local) {
       const mapping = byLocal.get(task.id);
       const fingerprint = await taskFingerprint(task);
-      if (mapping?.local_fingerprint === fingerprint) continue;
-      if (transferred >= batchSize || Date.now() > deadline) {
-        remaining++;
+      if (matchesStoredFingerprint(fingerprint, mapping?.local_fingerprint))
+        continue;
+      const linkedTask = mapping && remoteById.get(mapping.google_task_id);
+      const existing =
+        (linkedTask && !linkedTask.deleted ? linkedTask : undefined) ||
+        byMarker.get(task.id);
+      if (existing?.assignmentInfo) {
+        skip("assigned", task.title);
         continue;
       }
-      const existing =
-        (mapping && remoteById.get(mapping.google_task_id)) ||
-        byMarker.get(task.id);
-      if (existing?.assignmentInfo)
-        throw new GoogleError(
-          409,
-          "Une tâche attribuée depuis Google Docs ou Chat ne peut pas être modifiée ici. Modifiez-la dans son application d’origine.",
-          "assigned_task",
-        );
-      const payload = exportTask(task, userId);
-      // The marker is metadata inside notes, not a secret, and is scoped to this Deepflow user.
-      if (!payload.notes.includes(taskMarker(userId, task.id)))
-        throw new Error("Missing marker");
-      const updated = await googleFetch<RemoteTask>(
-        token,
-        existing ? `${baseUrl}/${encodeURIComponent(existing.id)}` : baseUrl,
-        {
-          method: existing ? "PATCH" : "POST",
-          body: JSON.stringify(payload),
+      let payload: ReturnType<typeof exportTask>;
+      let alreadyTransferred = false;
+      try {
+        payload = exportTask(task, userId);
+        if (
+          existing &&
+          (!mapping ||
+            !existing.updated ||
+            existing.updated !== mapping.remote_updated ||
+            existing.id !== mapping.google_task_id)
+        ) {
+          const remoteFingerprint = await taskFingerprint({
+            id: existing.id,
+            ...importTask(existing),
+          });
+          const expected = {
+            id: existing.id,
+            ...importTask({
+              ...payload,
+              id: existing.id,
+              due: payload.due || undefined,
+            }),
+          };
+          alreadyTransferred =
+            remoteFingerprint === (await taskFingerprint(expected));
+          const recoveredLegacyCreate =
+            !mapping &&
+            matchesStoredFingerprint(
+              remoteFingerprint,
+              await legacyTaskFingerprint({
+                ...expected,
+                due_date: task.due_date,
+              }),
+            );
+          if (
+            !alreadyTransferred &&
+            !matchesStoredFingerprint(
+              remoteFingerprint,
+              mapping?.local_fingerprint,
+            ) &&
+            !recoveredLegacyCreate
+          ) {
+            skip("conflict", task.title);
+            continue;
+          }
+        }
+      } catch (error) {
+        if (!(
+          error instanceof GoogleError &&
+          ["invalid_task_date", "task_too_long"].includes(error.code)
+        ))
+          throw error;
+        skip("invalid", task.title);
+        continue;
+      }
+      transfers.push({
+        title: task.title,
+        apply: async () => {
+          let updated: RemoteTask;
+          try {
+            updated =
+              alreadyTransferred && existing
+                ? existing
+                : await googleFetch<RemoteTask>(
+                    token,
+                    existing
+                      ? `${baseUrl}/${encodeURIComponent(existing.id)}`
+                      : baseUrl,
+                    {
+                      method: existing ? "PATCH" : "POST",
+                      ...(existing?.etag
+                        ? { headers: { "If-Match": existing.etag } }
+                        : {}),
+                      body: JSON.stringify(payload),
+                    },
+                  );
+          } catch (error) {
+            if (
+              existing &&
+              error instanceof GoogleError &&
+              ["event_conflict", "resource_not_found"].includes(error.code)
+            )
+              return "conflict";
+            throw error;
+          }
+          await store(db, "map_save", userId, {
+            ...scope,
+            remote_id: updated.id,
+            local_id: task.id,
+            remote_updated: updated.updated || null,
+            fingerprint,
+          });
         },
-      );
-      await store(db, "map_save", userId, {
-        subject: linked.google_subject,
-        list_id: listId,
-        remote_id: updated.id,
-        local_id: task.id,
-        remote_updated: updated.updated || null,
-        fingerprint,
       });
-      transferred++;
     }
   }
-  await store(db, "sync_complete", userId, { direction });
-  return { direction, transferred, remaining, skippedDeleted };
+
+  let processed = 0;
+  let transferred = 0;
+  let interruption: { message: string; code: string } | undefined;
+  try {
+    for (const operation of transfers.slice(0, batchSize)) {
+      if (Date.now() > deadline) break;
+      const reason = await operation.apply();
+      processed++;
+      if (reason) skip(reason, operation.title);
+      else transferred++;
+    }
+    await store(db, "sync_complete", userId, { direction });
+  } catch (error) {
+    if (transferred === 0) throw error;
+    interruption =
+      error instanceof GoogleError
+        ? { message: error.message, code: error.code }
+        : {
+            message:
+              "Le transfert a été interrompu. Les changements enregistrés sont conservés.",
+            code: "transfer_interrupted",
+          };
+  }
+  return {
+    direction,
+    transferred,
+    remaining: transfers.length - processed,
+    skippedDeleted:
+      direction === "pull" ? remote.filter((task) => task.deleted).length : 0,
+    skipped,
+    examples,
+    interruption,
+  };
 }
 
 Deno.serve(async (request: Request) => {
@@ -525,6 +712,8 @@ Deno.serve(async (request: Request) => {
       resourceId(input.listId),
       input.action as "pull" | "push",
     );
+    if (result.interruption?.code === "reconnect_required")
+      await requireReconnect?.().catch(() => undefined);
     return json(request, result);
   } catch (error) {
     if (

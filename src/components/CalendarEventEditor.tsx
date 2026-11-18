@@ -16,11 +16,8 @@ import {
   type GoogleEvent,
   type GoogleEventInput,
 } from "@/services/google";
-import {
-  inputDateTime,
-  localDateTime,
-  shiftCalendarDay,
-} from "@/lib/calendar-form";
+import { calendarDateTime, shiftCalendarDay } from "@/lib/calendar-form";
+import { toParisInput } from "@/lib/student";
 
 export function CalendarEventEditor({
   calendarId,
@@ -44,21 +41,20 @@ export function CalendarEventEditor({
   const [start, setStart] = useState(
     event?.start.date ||
       (event?.start.dateTime
-        ? inputDateTime(new Date(event.start.dateTime))
+        ? toParisInput(event.start.dateTime)
         : `${date}T13:00`),
   );
   const [end, setEnd] = useState(
     event?.end.date
       ? shiftCalendarDay(event.end.date, -1)
       : event?.end.dateTime
-        ? inputDateTime(new Date(event.end.dateTime))
+        ? toParisInput(event.end.dateTime)
         : `${date}T14:00`,
   );
   // Kept for the whole dialog lifetime, including retries after a lost response.
   const [requestId] = useState(() => crypto.randomUUID().replace(/-/g, ""));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
   async function save(submit: FormEvent) {
     submit.preventDefault();
@@ -69,13 +65,22 @@ export function CalendarEventEditor({
         summary: summary.trim(),
         description,
         location,
-        start: allDay ? { date: start } : { dateTime: localDateTime(start) },
+        start: allDay
+          ? { date: start }
+          : { dateTime: calendarDateTime(start, event?.start.dateTime) },
         end: allDay
           ? { date: shiftCalendarDay(end, 1) }
-          : { dateTime: localDateTime(end) },
+          : { dateTime: calendarDateTime(end, event?.end.dateTime) },
       };
       if (!fields.summary) throw new Error("Renseignez un titre.");
-      if (end < start || (!allDay && end === start))
+      if (
+        ("date" in fields.start &&
+          "date" in fields.end &&
+          fields.end.date <= fields.start.date) ||
+        ("dateTime" in fields.start &&
+          "dateTime" in fields.end &&
+          Date.parse(fields.end.dateTime) <= Date.parse(fields.start.dateTime))
+      )
         throw new Error("La fin doit suivre le début.");
       if (event) await updateGoogleEvent(calendarId, event, fields);
       else await createGoogleEvent(calendarId, fields, requestId);
@@ -146,7 +151,7 @@ export function CalendarEventEditor({
             <p className="text-xs text-muted-foreground">
               {allDay
                 ? "Le dernier jour choisi est inclus."
-                : `Fuseau des horaires : ${zone}`}
+                : "Horaires en heure de Paris."}
             </p>
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-2">

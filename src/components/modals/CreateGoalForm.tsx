@@ -24,7 +24,6 @@ export default function CreateGoalForm({ onSuccess, initialGoal }: CreateGoalFor
   const [description, setDescription] = useState("");
   const [category, setCategory] = useState("");
   const [progress, setProgress] = useState(0);
-  const [completed, setCompleted] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const { user } = useAuth();
   const { suggest, isLoading: isAILoading } = useAIItemAssistant();
@@ -35,7 +34,6 @@ export default function CreateGoalForm({ onSuccess, initialGoal }: CreateGoalFor
       setDescription(initialGoal.description || "");
       setCategory(initialGoal.category);
       setProgress(initialGoal.progress || 0);
-      setCompleted(initialGoal.completed);
     }
   }, [initialGoal]);
 
@@ -63,18 +61,25 @@ export default function CreateGoalForm({ onSuccess, initialGoal }: CreateGoalFor
         title: title.trim(),
         description: description.trim() || null,
         category,
-        progress,
-        completed,
         user_id: user.id,
+        ...(!initialGoal?.hasSubobjectives && progress !== initialGoal?.progress
+          ? { progress, completed: progress === 100 }
+          : {}),
       };
 
       let error;
       if (initialGoal) {
-        ({ error } = await supabase
+        const update = supabase
           .from('goals')
           .update(goalData)
           .eq('id', initialGoal.id)
-          .eq('user_id', user.id));
+          .eq('user_id', user.id);
+        if ("progress" in goalData) update.eq("progress", initialGoal.progress);
+        const result = await update.select("progress").single();
+        error = result.error;
+        if (!error && "progress" in goalData && result.data.progress !== progress) {
+          toast.info("La progression est désormais calculée à partir des sous-objectifs.");
+        }
       } else {
         ({ error } = await supabase
           .from('goals')
@@ -159,7 +164,11 @@ export default function CreateGoalForm({ onSuccess, initialGoal }: CreateGoalFor
         )}
       </div>
 
-      {initialGoal && (
+      {initialGoal?.hasSubobjectives ? (
+        <p className="text-sm text-muted-foreground">
+          La progression est calculée à partir des sous-objectifs terminés.
+        </p>
+      ) : initialGoal && (
         <>
           <div className="space-y-2">
             <Label htmlFor="progress">Progrès (%)</Label>
@@ -177,8 +186,8 @@ export default function CreateGoalForm({ onSuccess, initialGoal }: CreateGoalFor
             <input
               id="completed"
               type="checkbox"
-              checked={completed}
-              onChange={(e) => setCompleted(e.target.checked)}
+              checked={progress === 100}
+              onChange={(e) => setProgress(e.target.checked ? 100 : 0)}
               className="rounded"
             />
             <Label htmlFor="completed">Objectif terminé</Label>

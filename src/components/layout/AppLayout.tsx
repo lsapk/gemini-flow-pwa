@@ -1,11 +1,13 @@
-import { useEffect, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { useTheme } from "next-themes";
 import { Moon, Sun, ArrowUpRight, ChevronRight, WifiOff } from "lucide-react";
 import Sidebar, { Brand } from "./Sidebar";
 import MobileDock from "./MobileDock";
+import { FocusProvider } from "./FocusController";
+import { FocusTimer } from "./FocusTimer";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/hooks/useAuth";
+import { useOnline } from "@/hooks/useOnline";
 
 const titles: Record<string, string> = {
   "/dashboard": "Vue d’ensemble",
@@ -28,19 +30,21 @@ const titles: Record<string, string> = {
   "/admin": "Administration",
 };
 export default function AppLayout({ children }: { children: React.ReactNode }) {
-  const [online, setOnline] = useState(navigator.onLine);
+  const { user } = useAuth();
+  return user ? (
+    <FocusProvider key={user.id} userId={user.id}>
+      <AppShell>{children}</AppShell>
+    </FocusProvider>
+  ) : (
+    <AppShell>{children}</AppShell>
+  );
+}
+
+function AppShell({ children }: { children: React.ReactNode }) {
+  const online = useOnline();
   const { user } = useAuth();
   const { resolvedTheme, setTheme } = useTheme();
   const location = useLocation();
-  useEffect(() => {
-    const update = () => setOnline(navigator.onLine);
-    window.addEventListener("online", update);
-    window.addEventListener("offline", update);
-    return () => {
-      window.removeEventListener("online", update);
-      window.removeEventListener("offline", update);
-    };
-  }, []);
   const name =
     user?.user_metadata?.display_name ||
     user?.email?.split("@")[0] ||
@@ -78,6 +82,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
             </span>
           </div>
           <div className="flex items-center gap-3">
+            {location.pathname !== "/focus" && <FocusTimer />}
             <Button
               variant="ghost"
               size="icon"
@@ -123,8 +128,9 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
         {!online && (
           <div role="status" className="offline-banner">
             <WifiOff size={16} className="shrink-0" aria-hidden="true" />
-            Vous êtes hors ligne. Les modifications et connexions nécessitent
-            Internet.
+            {user
+              ? "Vous êtes hors ligne. Le minuteur et les brouillons du journal restent disponibles dans cet onglet."
+              : "Vous êtes hors ligne."}
           </div>
         )}
         <main

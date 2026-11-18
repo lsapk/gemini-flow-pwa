@@ -1,17 +1,11 @@
-// Dates entered in the event editor follow the explicitly displayed device time zone.
-export function localDateTime(value: string): string {
-  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value))
-    throw new Error("Renseignez une date et une heure valides.");
-  const date = new Date(value);
-  if (!Number.isFinite(date.getTime()) || inputDateTime(date) !== value)
-    throw new Error(
-      "Cet horaire n’existe pas dans votre fuseau. Choisissez un autre horaire.",
-    );
-  return date.toISOString();
+import { parisWallTime, toParisInput } from "./student.ts";
+
+export function calendarDateTime(value: string, original?: string): string {
+  return original && value === toParisInput(original)
+    ? original
+    : parisWallTime(value);
 }
-export function inputDateTime(date: Date): string {
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}T${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
-}
+
 export function shiftCalendarDay(value: string, delta: number): string {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value))
     throw new Error("Renseignez une date valide.");
@@ -23,4 +17,21 @@ export function shiftCalendarDay(value: string, delta: number): string {
     throw new Error("Renseignez une date valide.");
   date.setUTCDate(date.getUTCDate() + delta);
   return date.toISOString().slice(0, 10);
+}
+export function parisCalendarDay(value: string): string {
+  return /^\d{4}-\d{2}-\d{2}$/.test(value)
+    ? value
+    : toParisInput(value).slice(0, 10);
+}
+
+export function parisCalendarWeek(day: string) {
+  const weekday = new Date(`${day}T00:00:00Z`).getUTCDay();
+  const first = shiftCalendarDay(day, -((weekday + 6) % 7));
+  const next = shiftCalendarDay(first, 7);
+  return {
+    first,
+    next,
+    start: parisWallTime(`${first}T00:00`),
+    end: parisWallTime(`${next}T00:00`),
+  };
 }

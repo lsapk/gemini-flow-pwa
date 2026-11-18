@@ -15,10 +15,11 @@ interface JournalEntryCardProps {
   moods: MoodInfo[];
   onEdit: (entry: JournalEntry) => void;
   onDelete: (entryId: string) => void;
+  disableDelete: boolean;
   getMoodInfo: (mood: string) => MoodInfo | undefined;
 }
 
-export default function JournalEntryCard({ entry, onEdit, onDelete, getMoodInfo }: JournalEntryCardProps) {
+export default function JournalEntryCard({ entry, onEdit, onDelete, disableDelete, getMoodInfo }: JournalEntryCardProps) {
   return (
     <motion.div
       initial={{ opacity: 0, y: 8 }}
@@ -47,7 +48,7 @@ export default function JournalEntryCard({ entry, onEdit, onDelete, getMoodInfo 
               <Button variant="ghost" size="icon" onClick={() => onEdit(entry)} aria-label="Modifier" className="h-8 w-8 rounded-xl">
                 <Edit className="h-4 w-4" />
               </Button>
-              <Button variant="ghost" size="icon" onClick={() => onDelete(entry.id)} aria-label="Supprimer" className="h-8 w-8 rounded-xl text-destructive/70 hover:text-destructive">
+              <Button variant="ghost" size="icon" onClick={() => onDelete(entry.id)} disabled={disableDelete} aria-label="Supprimer" className="h-8 w-8 rounded-xl text-destructive/70 hover:text-destructive">
                 <Trash2 className="h-4 w-4" />
               </Button>
             </div>

@@ -1,10 +1,11 @@
-import React from "react";
-import { useState, useEffect } from "react";
+import { useLayoutEffect, useRef, useState, type FormEvent } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { useAuth } from "@/hooks/useAuth";
+import { useOnline } from "@/hooks/useOnline";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 import JournalEntryCard from "@/components/JournalEntryCard";
@@ -18,7 +19,6 @@ import {
   Check,
   Pencil,
   Trash2,
-  Lightbulb,
   History,
 } from "lucide-react";
 import { JournalEntry } from "@/types";
@@ -27,7 +27,6 @@ import { fr } from "date-fns/locale";
 import { Badge } from "@/components/ui/badge";
 import { motion, AnimatePresence } from "framer-motion";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -39,6 +38,8 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { cn } from "@/lib/utils";
+import { readJournalDrafts, type JournalDraft, type JournalDrafts, type ReflectionDraft, type ReflectionEdit } from "@/lib/journal-draft";
+import { journalDraftKey } from "@/lib/workspace-storage";
 
 const moods = [
   {
@@ -167,66 +168,67 @@ const REFLECTION_QUESTIONS = [
   "Quelle question devriez-vous vous poser plus souvent pour rester aligné(e) ?",
 ];
 
-interface Reflection {
-  id: string;
-  question: string;
-  answer: string;
-  created_at: string;
+function newReflection(): ReflectionDraft {
+  return {
+    id: crypto.randomUUID(),
+    question: REFLECTION_QUESTIONS[Math.floor(Math.random() * REFLECTION_QUESTIONS.length)],
+    answer: "",
+  };
 }
 
 export default function Journal() {
   const { user } = useAuth();
-  const [activeTab, setActiveTab] = useState<string>("journal");
-  const [loading, setLoading] = useState(true);
+  return user ? <JournalWorkspace key={user.id} userId={user.id} /> : null;
+}
 
-  const [entries, setEntries] = useState<JournalEntry[]>([]);
-  const [showJournalForm, setShowJournalForm] = useState(false);
-  const [editingEntry, setEditingEntry] = useState<JournalEntry | null>(null);
-  const getDefaultTitle = () =>
-    format(new Date(), "dd MMMM yyyy", { locale: fr });
-  const [title, setTitle] = useState(getDefaultTitle());
-  const [content, setContent] = useState("");
-  const [mood, setMood] = useState("");
+function JournalWorkspace({ userId }: { userId: string }) {
+  const online = useOnline();
+  const client = useQueryClient();
+  const draftKey = journalDraftKey(userId);
+  const [restored] = useState(() => {
+    try {
+      return readJournalDrafts(sessionStorage.getItem(draftKey), userId);
+    } catch {
+      return null;
+    }
+  });
+  const [activeTab, setActiveTab] = useState<JournalDrafts["activeTab"]>(restored?.activeTab ?? "journal");
+  const [draft, setDraft] = useState<JournalDraft | null>(restored?.entry ?? null);
+  const [reflection, setReflection] = useState(restored?.reflection ?? newReflection);
+  const [canStoreDraft, setCanStoreDraft] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
 
-  const [reflections, setReflections] = useState<Reflection[]>([]);
-  const [currentQuestion, setCurrentQuestion] = useState("");
-  const [reflectionAnswer, setReflectionAnswer] = useState("");
-  const [isSavingReflection, setIsSavingReflection] = useState(false);
-  const [editingReflectionId, setEditingReflectionId] = useState<string | null>(
-    null,
-  );
-  const [editReflectionAnswer, setEditReflectionAnswer] = useState("");
+  const [reflectionEdit, setReflectionEdit] = useState<ReflectionEdit | null>(restored?.reflectionEdit ?? null);
   const [deleteReflectionId, setDeleteReflectionId] = useState<string | null>(
     null,
   );
 
-  const getRandomQuestion = () =>
-    REFLECTION_QUESTIONS[
-      Math.floor(Math.random() * REFLECTION_QUESTIONS.length)
-    ];
-
-  const fetchData = async () => {
-    if (!user) return;
-    setLoading(true);
-    try {
+  const queryKey = ["journal-workspace", userId];
+  const history = useQuery({
+    queryKey,
+    enabled: online,
+    queryFn: async ({ signal }) => {
       const [journalRes, reflectionRes] = await Promise.all([
         supabase
           .from("journal_entries")
           .select("*")
-          .eq("user_id", user.id)
-          .order("created_at", { ascending: false }),
+          .eq("user_id", userId)
+          .order("created_at", { ascending: false })
+          .abortSignal(signal),
         supabase
           .from("daily_reflections")
           .select("*")
-          .eq("user_id", user.id)
-          .order("created_at", { ascending: false }),
+          .eq("user_id", userId)
+          .order("created_at", { ascending: false })
+          .abortSignal(signal),
       ]);
 
       if (journalRes.error) throw journalRes.error;
       if (reflectionRes.error) throw reflectionRes.error;
 
-      setEntries(
-        (journalRes.data || []).map((entry) => ({
+      return {
+        entries: (journalRes.data || []).map((entry) => ({
           ...entry,
           tags: Array.isArray(entry.tags)
             ? entry.tags
@@ -235,154 +237,159 @@ export default function Journal() {
               : [],
           updated_at: entry.updated_at || entry.created_at,
         })),
-      );
-      setReflections(reflectionRes.data || []);
-
-      if (!currentQuestion) setCurrentQuestion(getRandomQuestion());
-    } catch (error) {
-      console.error(error);
-      toast.error("Erreur lors du chargement");
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    fetchData();
-  }, [user]);
-
-  const resetJournalForm = () => {
-    setTitle(getDefaultTitle());
-    setContent("");
-    setMood("");
-    setEditingEntry(null);
-    setShowJournalForm(false);
-  };
-  const handleJournalSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!user || !title.trim() || !content.trim()) return;
-    try {
-      const entryData = {
-        title: title.trim(),
-        content: content.trim(),
-        mood: mood || null,
-        tags: null,
-        user_id: user.id,
+        reflections: reflectionRes.data || [],
       };
-      if (editingEntry) {
-        const { error } = await supabase
-          .from("journal_entries")
-          .update(entryData)
-          .eq("id", editingEntry.id);
-        if (error) throw error;
-        toast.success("Entrée mise à jour !");
+    },
+  });
+  const entries = history.data?.entries ?? [];
+  const reflections = history.data?.reflections ?? [];
+  const visibleReflections = reflectionEdit && !reflections.some(({ id }) => id === reflectionEdit.id)
+    ? [reflectionEdit, ...reflections]
+    : reflections;
+  const haveDraft = Boolean(draft || reflection.answer || reflectionEdit);
+
+  useLayoutEffect(() => {
+    try {
+      if (haveDraft) {
+        const snapshot = { version: 1, userId, activeTab, entry: draft, reflection, reflectionEdit };
+        sessionStorage.setItem(draftKey, JSON.stringify(snapshot));
       } else {
-        const { error } = await supabase
-          .from("journal_entries")
-          .insert(entryData);
-        if (error) throw error;
-        toast.success("Entrée créée !");
+        sessionStorage.removeItem(draftKey);
       }
-      resetJournalForm();
-      fetchData();
-    } catch (error) {
-      toast.error("Erreur");
+      setCanStoreDraft(true);
+    } catch {
+      setCanStoreDraft(false);
     }
+  }, [activeTab, draft, draftKey, haveDraft, reflection, reflectionEdit, userId]);
+
+  const save = async (write: () => Promise<void>, failure: string) => {
+    if (!online || savingRef.current) return;
+    savingRef.current = true;
+    setSaving(true);
+    try {
+      await write();
+      void client.invalidateQueries({ queryKey });
+      void client.invalidateQueries({ queryKey: ["analytics", userId] });
+    } catch {
+      toast.error(failure);
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
+    }
+  };
+
+  const openJournalForm = () => setDraft({
+    id: crypto.randomUUID(),
+    editing: false,
+    title: format(new Date(), "dd MMMM yyyy", { locale: fr }),
+    content: "",
+    mood: "",
+  });
+  const updateDraft = (values: Partial<JournalDraft>) => {
+    setDraft((current) => current && { ...current, ...values });
+  };
+  const closeJournalForm = () => {
+    if (!draft?.content.trim() || confirm("Abandonner ce brouillon ?")) setDraft(null);
+  };
+  const handleJournalSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    if (!draft?.title.trim() || !draft.content.trim()) return;
+    void save(async () => {
+      const entryData = {
+        title: draft.title.trim(),
+        content: draft.content.trim(),
+        mood: draft.mood || null,
+      };
+      const table = supabase.from("journal_entries");
+      const write = draft.editing
+        ? table
+          .update(entryData)
+          .eq("id", draft.id)
+          .eq("user_id", userId)
+        : table.upsert({ ...entryData, id: draft.id, user_id: userId });
+      const { error } = await write.select("id").single();
+      if (error) throw error;
+      setDraft(null);
+      toast.success(draft.editing ? "Entrée mise à jour !" : "Entrée créée !");
+    }, "Impossible d’enregistrer cette entrée. Votre brouillon reste ouvert.");
   };
   const handleJournalEdit = (entry: JournalEntry) => {
-    setEditingEntry(entry);
-    setTitle(entry.title);
-    setContent(entry.content);
-    setMood(entry.mood || "");
-    setShowJournalForm(true);
+    if (saving || draft?.id === entry.id) return;
+    if (draft?.content.trim() && !confirm("Abandonner le brouillon ouvert ?")) return;
+    setDraft({
+      id: entry.id,
+      editing: true,
+      title: entry.title,
+      content: entry.content,
+      mood: entry.mood || "",
+    });
   };
-  const handleJournalDelete = async (entryId: string) => {
-    if (!confirm("Supprimer cette entrée ?")) return;
-    try {
+  const handleJournalDelete = (entryId: string) => {
+    if (!online || saving || !confirm("Supprimer cette entrée ?")) return;
+    void save(async () => {
       const { error } = await supabase
         .from("journal_entries")
         .delete()
-        .eq("id", entryId);
+        .eq("id", entryId)
+        .eq("user_id", userId);
       if (error) throw error;
+      setDraft((current) => current?.id === entryId ? null : current);
       toast.success("Entrée supprimée !");
-      fetchData();
-    } catch (error) {
-      toast.error("Erreur");
-    }
+    }, "Impossible de supprimer cette entrée.");
   };
 
   const generateNewQuestion = () => {
-    setCurrentQuestion(getRandomQuestion());
-    setReflectionAnswer("");
+    if (!reflection.answer.trim() || confirm("Abandonner cette réponse ?")) {
+      setReflection(newReflection());
+    }
   };
-  const saveReflection = async () => {
-    if (!user || !currentQuestion.trim() || !reflectionAnswer.trim()) return;
-    setIsSavingReflection(true);
-    try {
+  const saveReflection = () => {
+    if (!reflection.answer.trim()) return;
+    void save(async () => {
       const { error } = await supabase
         .from("daily_reflections")
-        .insert({
-          user_id: user.id,
-          question: currentQuestion,
-          answer: reflectionAnswer.trim(),
-        });
+        .upsert({ ...reflection, user_id: userId, answer: reflection.answer.trim() })
+        .select("id")
+        .single();
       if (error) throw error;
       toast.success("Réflexion sauvegardée !");
-      setReflectionAnswer("");
-      generateNewQuestion();
-      fetchData();
-    } catch {
-      toast.error("Erreur");
-    } finally {
-      setIsSavingReflection(false);
-    }
+      setReflection(newReflection());
+    }, "Impossible d’enregistrer cette réflexion. Votre brouillon reste ouvert.");
   };
-  const updateReflection = async (id: string) => {
-    if (!user || !editReflectionAnswer.trim()) return;
-    try {
+  const startReflectionEdit = ({ id, question, answer, created_at }: ReflectionEdit) => {
+    if (reflectionEdit && !confirm("Abandonner la modification ouverte ?")) return;
+    setReflectionEdit({ id, question, answer, created_at });
+  };
+  const updateReflection = () => {
+    if (!reflectionEdit?.answer.trim()) return;
+    void save(async () => {
       const { error } = await supabase
         .from("daily_reflections")
-        .update({ answer: editReflectionAnswer.trim() })
-        .eq("id", id)
-        .eq("user_id", user.id);
+        .update({ answer: reflectionEdit.answer.trim() })
+        .eq("id", reflectionEdit.id)
+        .eq("user_id", userId)
+        .select("id")
+        .single();
       if (error) throw error;
       toast.success("Réflexion modifiée !");
-      setEditingReflectionId(null);
-      fetchData();
-    } catch {
-      toast.error("Erreur");
-    }
+      setReflectionEdit(null);
+    }, "Impossible de modifier cette réflexion.");
   };
-  const deleteReflection = async () => {
-    if (!user || !deleteReflectionId) return;
-    try {
+  const deleteReflection = () => {
+    if (!deleteReflectionId) return;
+    void save(async () => {
       const { error } = await supabase
         .from("daily_reflections")
         .delete()
         .eq("id", deleteReflectionId)
-        .eq("user_id", user.id);
+        .eq("user_id", userId);
       if (error) throw error;
       toast.success("Réflexion supprimée");
       setDeleteReflectionId(null);
-      fetchData();
-    } catch {
-      toast.error("Erreur");
-    }
+    }, "Impossible de supprimer cette réflexion.");
   };
 
   const getMoodInfo = (v: string) => moods.find((m) => m.value === v);
-
-  if (loading && entries.length === 0 && reflections.length === 0) {
-    return (
-      <div className="container mx-auto p-4 sm:p-6 space-y-4 max-w-4xl">
-        <Skeleton className="h-10 w-64 rounded-2xl" />
-        <Skeleton className="h-48 rounded-2xl" />
-        {[1, 2].map((i) => (
-          <Skeleton key={i} className="h-32 rounded-2xl" />
-        ))}
-      </div>
-    );
-  }
 
   return (
     <div className="container mx-auto p-4 sm:p-6 space-y-6 max-w-4xl min-h-[calc(100vh-100px)]">
@@ -431,6 +438,19 @@ export default function Journal() {
         </div>
       </div>
 
+      {(!online || haveDraft) && (
+        <p role="status" className="text-sm text-muted-foreground">
+          {!online && "La publication et le chargement de l’historique nécessitent une connexion. "}
+          {haveDraft && (canStoreDraft
+            ? "Votre brouillon est conservé dans cet onglet."
+            : "Votre navigateur ne peut pas conserver ce brouillon en dehors de cette page.")}
+        </p>
+      )}
+      {online && history.isError && (
+        <p role="alert" className="text-sm text-destructive">
+          Impossible de charger l’historique. <button type="button" className="underline" onClick={() => void history.refetch()}>Réessayer</button>
+        </p>
+      )}
       <AnimatePresence mode="wait">
         {activeTab === "journal" ? (
           <motion.div
@@ -442,9 +462,9 @@ export default function Journal() {
             className="space-y-6"
           >
             {/* Journal Form Toggle */}
-            {!showJournalForm && (
+            {!draft && (
               <Button
-                onClick={() => setShowJournalForm(true)}
+                onClick={openJournalForm}
                 className="w-full h-16 rounded-[1.5rem] border-dashed border-2 bg-primary/5 hover:bg-primary/10 text-primary border-primary/20 font-bold text-lg active:scale-[0.98] transition-all"
               >
                 <Plus className="h-6 w-6 mr-2" /> Écrire une nouvelle entrée
@@ -452,16 +472,18 @@ export default function Journal() {
             )}
 
             {/* Journal Entry Form */}
-            {showJournalForm && (
+            {draft && (
               <Card className="rounded-[2rem] bg-card/40 backdrop-blur-xl border-primary/10 overflow-hidden shadow-2xl shadow-primary/5">
                 <CardHeader className="pb-3 flex flex-row items-center justify-between border-b border-primary/5">
                   <CardTitle className="text-xl font-heading">
-                    {editingEntry ? "Modifier l'entrée" : "Nouvelle pensée"}
+                    {draft.editing ? "Modifier l'entrée" : "Nouvelle pensée"}
                   </CardTitle>
                   <Button
                     variant="ghost"
                     size="icon"
-                    onClick={resetJournalForm}
+                    onClick={closeJournalForm}
+                    disabled={saving}
+                    aria-label="Fermer le brouillon"
                     className="rounded-xl"
                   >
                     <X className="h-5 w-5" />
@@ -471,15 +493,17 @@ export default function Journal() {
                   <form onSubmit={handleJournalSubmit} className="journal-paper space-y-6">
                     <Input
                       placeholder="Titre de votre journée"
-                      value={title}
-                      onChange={(e) => setTitle(e.target.value)}
+                      value={draft.title}
+                      onChange={(e) => updateDraft({ title: e.target.value })}
+                      disabled={saving}
                       required
                       className="h-12 text-lg font-bold bg-transparent border-none focus-visible:ring-0 px-0"
                     />
                     <Textarea
                       placeholder="Cher journal..."
-                      value={content}
-                      onChange={(e) => setContent(e.target.value)}
+                      value={draft.content}
+                      onChange={(e) => updateDraft({ content: e.target.value })}
+                      disabled={saving}
                       required
                       className="min-h-[200px] text-base leading-relaxed bg-transparent border-none focus-visible:ring-0 px-0 resize-none"
                     />
@@ -493,12 +517,14 @@ export default function Journal() {
                           <button
                             key={m.value}
                             type="button"
+                            disabled={saving}
+                            aria-pressed={draft.mood === m.value}
                             onClick={() =>
-                              setMood(mood === m.value ? "" : m.value)
+                              updateDraft({ mood: draft.mood === m.value ? "" : m.value })
                             }
                             className={cn(
                               "px-4 py-2 rounded-full text-xs font-bold transition-all duration-300",
-                              mood === m.value
+                              draft.mood === m.value
                                 ? "bg-primary text-foreground shadow-lg shadow-primary/20 scale-105"
                                 : "bg-secondary/40 text-muted-foreground hover:bg-secondary/60",
                             )}
@@ -512,14 +538,16 @@ export default function Journal() {
                     <div className="flex gap-3 pt-4 border-t border-primary/5">
                       <Button
                         type="submit"
+                        disabled={!online || saving}
                         className="rounded-2xl px-8 h-12 font-bold shadow-lg shadow-primary/20 active:scale-95 transition-all"
                       >
-                        {editingEntry ? "Mettre à jour" : "Enregistrer"}
+                        {draft.editing ? "Mettre à jour" : "Enregistrer"}
                       </Button>
                       <Button
                         type="button"
                         variant="ghost"
-                        onClick={resetJournalForm}
+                        disabled={saving}
+                        onClick={closeJournalForm}
                         className="rounded-2xl h-12 font-bold"
                       >
                         Annuler
@@ -532,7 +560,9 @@ export default function Journal() {
 
             {/* Journal Entries List */}
             <div className="space-y-4">
-              {entries.length === 0 ? (
+              {history.isLoading ? (
+                <Skeleton className="h-32 rounded-2xl" />
+              ) : entries.length === 0 && history.isSuccess ? (
                 <div className="py-20 text-center space-y-4">
                   <div className="h-20 w-20 rounded-[2.5rem] bg-secondary/30 flex items-center justify-center mx-auto mb-4">
                     <BookOpen className="h-10 w-10 text-muted-foreground/30" />
@@ -551,6 +581,7 @@ export default function Journal() {
                     moods={moods}
                     onEdit={handleJournalEdit}
                     onDelete={handleJournalDelete}
+                    disableDelete={!online || saving}
                     getMoodInfo={getMoodInfo}
                   />
                 ))
@@ -573,18 +604,19 @@ export default function Journal() {
                   <Sparkles className="h-4 w-4" /> Question du jour
                 </div>
                 <h2 className="text-2xl md:text-3xl font-heading font-extrabold leading-tight">
-                  {currentQuestion}
+                  {reflection.question}
                 </h2>
                 <Textarea
-                  value={reflectionAnswer}
-                  onChange={(e) => setReflectionAnswer(e.target.value)}
+                  value={reflection.answer}
+                  onChange={(e) => setReflection({ ...reflection, answer: e.target.value })}
+                  disabled={saving}
                   placeholder="Explorez cette question sans filtre..."
                   className="min-h-[150px] bg-background/50 border-none rounded-2xl p-4 focus-visible:ring-primary/20 text-lg leading-relaxed shadow-inner"
                 />
                 <div className="flex gap-3">
                   <Button
                     onClick={saveReflection}
-                    disabled={isSavingReflection || !reflectionAnswer.trim()}
+                    disabled={!online || saving || !reflection.answer.trim()}
                     className="rounded-2xl px-8 h-12 font-bold shadow-lg shadow-primary/20"
                   >
                     <Send className="h-4 w-4 mr-2" /> Enregistrer
@@ -592,6 +624,7 @@ export default function Journal() {
                   <Button
                     variant="ghost"
                     onClick={generateNewQuestion}
+                    disabled={saving}
                     className="rounded-2xl h-12 font-bold"
                   >
                     <RefreshCw className="h-4 w-4 mr-2" /> Changer
@@ -605,12 +638,14 @@ export default function Journal() {
               <h3 className="text-sm font-bold uppercase tracking-widest text-muted-foreground px-2 flex items-center gap-2">
                 <History className="h-4 w-4" /> Réflexions passées
               </h3>
-              {reflections.length === 0 ? (
+              {history.isLoading && visibleReflections.length === 0 ? (
+                <Skeleton className="h-32 rounded-2xl" />
+              ) : visibleReflections.length === 0 && history.isSuccess ? (
                 <div className="py-12 text-center text-muted-foreground text-sm font-medium">
                   Aucune réflexion enregistrée pour le moment.
                 </div>
               ) : (
-                reflections.map((r) => (
+                visibleReflections.map((r) => (
                   <Card
                     key={r.id}
                     className="rounded-[2rem] bg-card/40 border-primary/5 hover:border-primary/20 transition-all duration-300"
@@ -626,19 +661,23 @@ export default function Journal() {
                           })}
                         </Badge>
                         <div className="flex gap-1">
-                          {editingReflectionId === r.id ? (
+                          {reflectionEdit?.id === r.id ? (
                             <>
                               <Button
                                 size="icon"
                                 variant="ghost"
-                                onClick={() => updateReflection(r.id)}
+                                disabled={!online || saving}
+                                aria-label="Enregistrer la modification"
+                                onClick={updateReflection}
                               >
                                 <Check className="h-4 w-4 text-green-500" />
                               </Button>
                               <Button
                                 size="icon"
                                 variant="ghost"
-                                onClick={() => setEditingReflectionId(null)}
+                                disabled={saving}
+                                aria-label="Annuler la modification"
+                                onClick={() => setReflectionEdit(null)}
                               >
                                 <X className="h-4 w-4" />
                               </Button>
@@ -648,16 +687,17 @@ export default function Journal() {
                               <Button
                                 size="icon"
                                 variant="ghost"
-                                onClick={() => {
-                                  setEditingReflectionId(r.id);
-                                  setEditReflectionAnswer(r.answer);
-                                }}
+                                disabled={saving}
+                                aria-label="Modifier la réflexion"
+                                onClick={() => startReflectionEdit(r)}
                               >
                                 <Pencil className="h-4 w-4" />
                               </Button>
                               <Button
                                 size="icon"
                                 variant="ghost"
+                                disabled={!online || saving}
+                                aria-label="Supprimer la réflexion"
                                 onClick={() => setDeleteReflectionId(r.id)}
                                 className="text-destructive"
                               >
@@ -670,12 +710,11 @@ export default function Journal() {
                       <p className="font-bold text-foreground/90">
                         {r.question}
                       </p>
-                      {editingReflectionId === r.id ? (
+                      {reflectionEdit?.id === r.id ? (
                         <Textarea
-                          value={editReflectionAnswer}
-                          onChange={(e) =>
-                            setEditReflectionAnswer(e.target.value)
-                          }
+                          value={reflectionEdit.answer}
+                          disabled={saving}
+                          onChange={(e) => setReflectionEdit({ ...reflectionEdit, answer: e.target.value })}
                           className="min-h-[100px] bg-secondary/20 rounded-xl border-none focus-visible:ring-primary/10"
                           autoFocus
                         />
@@ -711,6 +750,7 @@ export default function Journal() {
             </AlertDialogCancel>
             <AlertDialogAction
               onClick={deleteReflection}
+              disabled={!online || saving}
               className="bg-destructive text-destructive-foreground hover:bg-destructive/90 rounded-xl"
             >
               Supprimer

@@ -16,27 +16,27 @@ const SUPPORT_EMAIL = "deepflow.ia@gmail.com";
 const FAQS = [
   {
     q: "Comment puis-je modifier mon abonnement ?",
-    a: "Rendez-vous dans Réglages → Abonnement. Vous pouvez gérer ou annuler votre abonnement à tout moment via le portail Stripe.",
+    a: "Dans Paramètres → Abonnement et crédits IA, ouvrez le portail Stripe pour gérer un abonnement associé à votre compte.",
   },
   {
     q: "Mes données sont-elles privées ?",
-    a: "Oui. Vos données sont stockées de façon sécurisée (RLS Supabase) et ne sont jamais partagées. Vous pouvez exporter ou supprimer vos données dans Réglages.",
+    a: "Dans Paramètres, vous pouvez exporter vos données et demander leur suppression. Les intégrations activées et les demandes IA utilisent les services indiqués lors de ces actions.",
   },
   {
     q: "Comment fonctionnent les crédits IA ?",
-    a: "Chaque action volontaire avec l'IA (chat, analyse, suggestion) consomme un crédit. Les utilisateurs gratuits reçoivent 5 crédits par jour. Les abonnés Pro/Premium ont des limites élevées ou illimitées.",
+    a: "Une réponse IA validée consomme un crédit. La page Crédits affiche le plafond de votre formule, le solde et l’heure de remise à zéro.",
   },
   {
     q: "Pourquoi mon habitude ne se coche pas ?",
-    a: "Vérifiez que l'habitude est planifiée pour aujourd'hui (Réglages → jours de la semaine). Si le problème persiste, rafraîchissez la page ou contactez-nous.",
+    a: "Dans Habitudes, ouvrez la fiche concernée pour vérifier sa fréquence et ses jours planifiés. Sélectionnez aussi la date à laquelle vous souhaitez la valider.",
   },
   {
     q: "L'application fonctionne-t-elle hors ligne ?",
-    a: "Oui, en partie. Les pages déjà visitées restent accessibles et vos modifications sont synchronisées automatiquement à la reconnexion.",
+    a: "L’installation donne un accès rapide à Deepflow. Les données de votre compte et l’enregistrement sur le serveur nécessitent une connexion.",
   },
   {
     q: "Comment supprimer mon compte ?",
-    a: "Réglages → Confidentialité → Supprimer mon compte. Cette action est définitive et conforme RGPD.",
+    a: "Dans Paramètres → Compte et confidentialité, choisissez « Demander la suppression du compte » pour contacter l’assistance par email.",
   },
 ];
 

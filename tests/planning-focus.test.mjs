@@ -5,6 +5,7 @@ import {
   remainingFocusSeconds,
   pauseFocus,
   resumeFocus,
+  finishFocus,
   readFocusSession,
 } from "../src/lib/focus-session.ts";
 test("Paris dates across midnight and daylight saving", () => {
@@ -102,4 +103,21 @@ test("corrupt or other-user local focus state is rejected", () => {
     readFocusSession(JSON.stringify({ ...session, totalSeconds: -1 }), "bob"),
     null,
   );
+});
+test("focus completion is anchored to its deadline and is stable on retry", () => {
+  const session = {
+    id: "11111111-1111-4111-8111-111111111111",
+    userId: "alice",
+    title: "Cours",
+    totalSeconds: 900,
+    remainingSeconds: 900,
+    deadline: 901000,
+    startedAt: 1000,
+  };
+  const finished = finishFocus(session, 940000);
+  assert.equal(finished.finishedAt, 901000);
+  assert.equal(finished.deadline, null);
+  assert.equal(finished.remainingSeconds, 0);
+  assert.deepEqual(readFocusSession(JSON.stringify(finished), "alice"), finished);
+  assert.equal(finishFocus(finished, 950000), finished);
 });

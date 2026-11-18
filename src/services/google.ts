@@ -45,7 +45,12 @@ export interface GoogleSyncResult {
   transferred: number;
   remaining: number;
   skippedDeleted: number;
+  skipped?: Record<GoogleTaskSkip, number>;
+  examples?: { reason: GoogleTaskSkip; title: string }[];
+  interruption?: { message: string; code: string };
 }
+
+export type GoogleTaskSkip = "conflict" | "invalid" | "assigned";
 
 export class GoogleConnectionError extends Error {
   constructor(

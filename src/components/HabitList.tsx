@@ -2,7 +2,7 @@ import React, { useState } from "react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Target, Calendar, CheckCircle2 } from "lucide-react";
-import { format } from "date-fns";
+import { format, parseISO } from "date-fns";
 import { fr } from "date-fns/locale";
 import { motion, AnimatePresence } from "framer-motion";
 import { Habit } from "@/types";
@@ -24,32 +24,41 @@ import {
   verticalListSortingStrategy,
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import { normalizeDaysOfWeek } from '@/services/streakCalculator';
+import { normalizeDaysOfWeek } from '@/lib/habit-progress';
+
+export interface HabitListItem extends Habit {
+  linked_goal_id?: string | null;
+  sort_order?: number | null;
+  lastCompletion?: string;
+  periodCount: number;
+  scheduled: boolean;
+}
 
 interface HabitListProps {
-  habits: Habit[];
+  habits: HabitListItem[];
   loading?: boolean;
-  onEdit: (habit: Habit) => void;
+  onEdit: (habit: HabitListItem) => void;
   onDelete: (id: string) => void;
   onComplete: (id: string, isCompleted: boolean) => void;
-  onRefresh: () => void;
   onArchive?: (id: string, isArchived: boolean) => void;
-  onReorder?: (habits: Habit[]) => void;
+  onReorder?: (habits: HabitListItem[]) => void;
   showArchived?: boolean;
+  isViewingToday: boolean;
+  selectedWeekday: number;
 }
 
 interface SortableHabitCardProps {
-  habit: Habit;
-  onEdit: (habit: Habit) => void;
+  habit: HabitListItem;
+  onEdit: (habit: HabitListItem) => void;
   onDelete: (id: string) => void;
   onComplete: (id: string, isCompleted: boolean) => void;
   onArchive?: (id: string, isArchived: boolean) => void;
   showArchived: boolean;
+  selectedWeekday: number;
 }
 
-function DaysIndicator({ daysOfWeek }: { daysOfWeek?: number[] }) {
+function DaysIndicator({ daysOfWeek, selectedWeekday }: { daysOfWeek?: number[]; selectedWeekday: number }) {
   const days = ['D', 'L', 'M', 'M', 'J', 'V', 'S'];
-  const today = new Date().getDay();
   const normalizedDays = normalizeDaysOfWeek(daysOfWeek);
   
   if (!normalizedDays || normalizedDays.length === 7) {
@@ -60,14 +69,14 @@ function DaysIndicator({ daysOfWeek }: { daysOfWeek?: number[] }) {
     <div className="flex items-center gap-0.5 mt-2">
       {days.map((day, index) => {
         const isActive = normalizedDays.includes(index);
-        const isToday = index === today;
+        const isSelected = index === selectedWeekday;
         return (
           <div
             key={index}
             className={`
               w-5 h-5 rounded-full text-[10px] font-medium flex items-center justify-center
               ${isActive 
-                ? isToday 
+                ? isSelected
                   ? 'bg-primary text-primary-foreground' 
                   : 'bg-muted-foreground/20 text-muted-foreground'
                 : 'text-muted-foreground/30'
@@ -82,7 +91,7 @@ function DaysIndicator({ daysOfWeek }: { daysOfWeek?: number[] }) {
   );
 }
 
-const SortableHabitCard = React.forwardRef<HTMLDivElement, SortableHabitCardProps>(function SortableHabitCard({ habit, onEdit, onDelete, onComplete, onArchive, showArchived }, ref) {
+const SortableHabitCard = React.forwardRef<HTMLDivElement, SortableHabitCardProps>(function SortableHabitCard({ habit, onEdit, onDelete, onComplete, onArchive, showArchived, selectedWeekday }, ref) {
   const {
     attributes,
     listeners,
@@ -116,7 +125,9 @@ const SortableHabitCard = React.forwardRef<HTMLDivElement, SortableHabitCardProp
         type="habit"
         data={habit}
         variant="standard"
-        onComplete={() => onComplete(habit.id, habit.is_completed_today || false)}
+        onComplete={habit.scheduled || habit.is_completed_today
+          ? () => onComplete(habit.id, habit.is_completed_today || false)
+          : undefined}
         onEdit={() => onEdit(habit)}
         onDelete={() => onDelete(habit.id)}
         onArchive={onArchive ? () => onArchive(habit.id, showArchived) : undefined}
@@ -129,20 +140,23 @@ const SortableHabitCard = React.forwardRef<HTMLDivElement, SortableHabitCardProp
           <div className="flex items-center gap-3 text-xs text-muted-foreground flex-wrap">
             <div className="flex items-center gap-1">
               <Target className="h-3 w-3" />
-              <span>Objectif: {habit.target}</span>
+              <span>
+                {habit.periodCount}/{habit.target}{" "}
+                {habit.frequency === "weekly" ? "cette semaine" : habit.frequency === "monthly" ? "ce mois" : "ce jour"}
+              </span>
             </div>
             <div className="flex items-center gap-1">
               <CheckCircle2 className="h-3 w-3" />
-              <span>{habit.total_completions ?? 0} fois</span>
+              <span>{habit.total_completions ?? 0} au total</span>
             </div>
-            {habit.last_completed_at && (
+            {habit.lastCompletion && (
               <div className="flex items-center gap-1">
                 <Calendar className="h-3 w-3" />
-                <span>Dernier: {format(new Date(habit.last_completed_at), 'dd/MM', { locale: fr })}</span>
+                <span>Dernière validation le {format(parseISO(habit.lastCompletion), 'dd/MM', { locale: fr })}</span>
               </div>
             )}
           </div>
-          <DaysIndicator daysOfWeek={habit.days_of_week} />
+          <DaysIndicator daysOfWeek={habit.days_of_week} selectedWeekday={selectedWeekday} />
         </div>
       </ItemCard>
     </div>
@@ -155,10 +169,11 @@ export default function HabitList({
   onEdit,
   onDelete,
   onComplete,
-  onRefresh,
   onArchive,
   onReorder,
-  showArchived = false
+  showArchived = false,
+  isViewingToday,
+  selectedWeekday,
 }: HabitListProps) {
   const [searchValue, setSearchValue] = useState('');
   const [viewMode, setViewMode] = useState<ViewMode>('list');
@@ -180,6 +195,7 @@ export default function HabitList({
     if (over && active.id !== over.id) {
       const oldIndex = habits.findIndex((h) => h.id === active.id);
       const newIndex = habits.findIndex((h) => h.id === over.id);
+      if (oldIndex < 0 || newIndex < 0) return;
       const newHabits = arrayMove(habits, oldIndex, newIndex);
       onReorder?.(newHabits);
     }
@@ -229,13 +245,14 @@ export default function HabitList({
     );
   }
 
-  const allCompleted = habits.length > 0 && habits.every(habit => habit.is_completed_today);
+  const dueHabits = habits.filter((habit) => habit.scheduled || habit.is_completed_today);
+  const allCompleted = dueHabits.length > 0 && dueHabits.every(habit => habit.is_completed_today);
 
   return (
     <div className="space-y-4">
       {/* Celebration banner */}
       <AnimatePresence>
-        {allCompleted && !showArchived && (
+        {allCompleted && !showArchived && isViewingToday && (
           <motion.div
             initial={{ opacity: 0, y: -20, scale: 0.95 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
@@ -287,6 +304,7 @@ export default function HabitList({
                   onComplete={onComplete}
                   onArchive={onArchive}
                   showArchived={showArchived}
+                  selectedWeekday={selectedWeekday}
                 />
               ))}
             </AnimatePresence>

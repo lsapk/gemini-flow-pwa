@@ -49,11 +49,15 @@ test("feed response must be bounded UTF-8 content and is parsed before import", 
     parseStudentCalendar(studentFeedContent({ content })).events.length,
     1,
   );
+  assert.equal(
+    parseStudentCalendar(studentFeedContent(content)).events.length,
+    1,
+  );
   for (const value of [
     null,
-    "BEGIN:VCALENDAR",
     {},
     { content: 42 },
+    "é".repeat(MAX_ICS_BYTES / 2 + 1),
     { content: "é".repeat(MAX_ICS_BYTES / 2 + 1) },
   ])
     assert.throws(() => studentFeedContent(value));

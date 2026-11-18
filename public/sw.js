@@ -1,11 +1,14 @@
 // Cache public assets only. Never persist auth, API, user data or OAuth callbacks.
-const CACHE = "deepflow-public-v6";
+const CACHE = "deepflow-public-v7";
 const SHELL = [
   "/offline.html",
   "/manifest.json",
   "/icons/icon-192x192.png",
   "/icons/icon-512x512.png",
 ];
+const PRIVATE_PATH = /^\/(?:api|auth|rest|storage|functions|oauth|update-password|reset-password)(?:\/|$)/;
+
+const matchPublic = (request) => caches.open(CACHE).then((cache) => cache.match(request));
 self.addEventListener("install", (event) => {
   event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(SHELL)));
 });
@@ -35,37 +38,19 @@ self.addEventListener("fetch", (event) => {
     url.origin !== self.location.origin ||
     request.headers.has("authorization") ||
     url.search ||
-    /^\/(api|auth|rest|storage|functions)\//.test(url.pathname)
+    PRIVATE_PATH.test(url.pathname)
   )
     return;
   if (request.mode === "navigate") {
     event.respondWith(
       fetch(request).catch(
         async () =>
-          (await caches.match("/offline.html")) ||
+          (await matchPublic("/offline.html").catch(() => undefined)) ||
           new Response("Connexion indisponible", { status: 503 }),
       ),
     );
     return;
   }
-  if (
-    !/^\/(assets|icons)\//.test(url.pathname) &&
-    !SHELL.includes(url.pathname)
-  )
-    return;
-  event.respondWith(
-    caches.match(request).then(
-      (cached) =>
-        cached ||
-        fetch(request).then((response) => {
-          if (response.ok && response.type === "basic") {
-            const clone = response.clone();
-            event.waitUntil(
-              caches.open(CACHE).then((cache) => cache.put(request, clone)),
-            );
-          }
-          return response;
-        }),
-    ),
-  );
+  if (SHELL.includes(url.pathname))
+    event.respondWith(matchPublic(request).catch(() => undefined).then((cached) => cached || fetch(request)));
 });

@@ -32,7 +32,7 @@ export function localProductivityScore(input: ScoreInput) {
   const badges = [];
   if (hasTasks && completionRate >= 80) badges.push("Tâches réalisées");
   if (minutes >= 420) badges.push("7 heures de focus");
-  if (streak >= 7) badges.push("Série de 7 jours");
+  if (streak >= 7) badges.push("Série de 7 périodes");
   return {
     score,
     level: score >= 80 ? "Avancé" : score >= 40 ? "Intermédiaire" : "Débutant",
@@ -54,6 +54,6 @@ export function localProductivityScore(input: ScoreInput) {
         ? ["Ajoutez une tâche ou une séance de focus pour commencer."]
         : ["Choisissez une prochaine action adaptée à votre disponibilité."],
     calculationMethod:
-      "Calcul local : tâches /50, focus sur 7 jours /25 (objectif 420 min), meilleure série d’habitudes /25 (objectif 7 jours). Les autres dimensions ne sont pas évaluées.",
+      "Calcul local : tâches /50, focus sur 7 jours /25 (objectif 420 min), meilleure série d’habitudes /25 (objectif 7 périodes selon la fréquence de l’habitude).",
   };
 }

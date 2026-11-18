@@ -152,7 +152,7 @@ export async function authenticate(
 export async function body(request: Request): Promise<Record<string, unknown>> {
   let text: string;
   try {
-    text = await readText(request, 4096);
+    text = await readText(request, 32 * 1024);
   } catch (error) {
     throw new GoogleError(
       error instanceof HttpError ? error.status : 400,

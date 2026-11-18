@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import type { Session, User } from "@supabase/supabase-js";
 import { isSupabaseConfigured, supabase } from "@/integrations/supabase/client";
+import { clearPrivateWorkspaceStorage } from "@/lib/workspace-storage";
 
 const signIn = (email: string, password: string) =>
   supabase.auth.signInWithPassword({ email: email.trim(), password });
@@ -46,6 +47,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       revision += 1;
       const id = next?.user.id ?? null;
       if (currentId.current !== id) {
+        if (currentId.current) clearPrivateWorkspaceStorage(currentId.current);
         void queryClient.cancelQueries();
         queryClient.clear();
         setIsAdmin(false);
@@ -54,17 +56,23 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setSession(next);
       setIsLoading(false);
       if (id) {
-        // Do not await another Supabase operation inside the auth callback.
-        queueMicrotask(async () => {
-          const { data, error } = await supabase
-            .from("user_roles")
-            .select("role")
-            .eq("user_id", id)
-            .eq("role", "admin")
-            .maybeSingle();
-          if (active && currentId.current === id)
-            setIsAdmin(!error && Boolean(data));
-        });
+        const sessionRevision = revision;
+        // Run the role lookup after Supabase finishes notifying auth listeners.
+        window.setTimeout(() => {
+          if (!active || revision !== sessionRevision) return;
+          void (async () => {
+            const { data, error } = await supabase
+              .from("user_roles")
+              .select("role")
+              .eq("user_id", id)
+              .eq("role", "admin")
+              .maybeSingle();
+            if (active && revision === sessionRevision && !error)
+              setIsAdmin(Boolean(data));
+          })().catch(() => {
+            // Keep the last verified role while the service is unavailable.
+          });
+        }, 0);
       }
     };
     const {
@@ -90,11 +98,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const userId = currentId.current;
     const { error } = await supabase.auth.signOut();
     if (!error) {
+      if (userId) clearPrivateWorkspaceStorage(userId);
+      if (currentId.current && currentId.current !== userId) return { error };
       try {
-        if (userId) {
-          localStorage.removeItem(`deepflow_ai_conversation_${userId}`);
-          localStorage.removeItem(`deepflow_focus_v2_${userId}`);
-        }
         sessionStorage.removeItem("deepflow_admin_mode");
       } catch {
         // Restricted browser storage must not prevent local sign-out.

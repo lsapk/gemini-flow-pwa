@@ -8,13 +8,13 @@ import {
   SimplePieChart,
 } from "@/components/ui/custom-charts";
 import { useAnalyticsData } from "@/hooks/useAnalyticsData";
-import { useProductivityScore } from "@/hooks/useProductivityScore";
+import { localProductivityScore } from "@/lib/productivity-score";
 import { useAIProductivityInsights } from "@/hooks/useAIProductivityInsights";
 import { InsightCard } from "@/components/ui/InsightCard";
 
 export default function Analysis() {
   const analytics = useAnalyticsData();
-  const { data: score } = useProductivityScore();
+  const score = localProductivityScore(analytics);
   const ai = useAIProductivityInsights();
   return (
     <div className="max-w-6xl mx-auto p-4 sm:p-6 space-y-6">
@@ -22,7 +22,7 @@ export default function Analysis() {
         <div>
           <h1 className="text-3xl font-bold">Analyse de vos activités</h1>
           <p className="text-muted-foreground">
-            Vos données enregistrées, sans requête IA automatique.
+            Vos statistiques sur les sept derniers jours et l’état de vos tâches.
           </p>
         </div>
         <Button
@@ -41,7 +41,7 @@ export default function Analysis() {
       )}
       {analytics.isLoading ? (
         <p role="status">Chargement des statistiques…</p>
-      ) : (
+      ) : !analytics.error && (
         <>
           <Card>
             <CardHeader>
@@ -56,8 +56,7 @@ export default function Analysis() {
                 {score.calculationMethod}
               </p>
               <p className="text-xs text-muted-foreground mt-2">
-                Un repère pour vos activités enregistrées, sans évaluation de
-                votre valeur personnelle.
+                Le score combine vos tâches, le temps de focus et les séries d’habitudes.
               </p>
             </CardContent>
           </Card>
@@ -86,13 +85,13 @@ export default function Analysis() {
             </Card>
             <Card>
               <CardHeader>
-                <CardTitle>Séries d’habitudes</CardTitle>
+                <CardTitle>Séries d’habitudes (périodes)</CardTitle>
               </CardHeader>
               <CardContent>
                 {analytics.habitsData.length ? (
                   <SimpleBarChart data={analytics.habitsData} color="#10B981" />
                 ) : (
-                  <p>Aucune habitude enregistrée.</p>
+                  <p>Aucune habitude active.</p>
                 )}
               </CardContent>
             </Card>
@@ -101,13 +100,13 @@ export default function Analysis() {
                 <CardTitle>Focus sur sept jours (minutes)</CardTitle>
               </CardHeader>
               <CardContent>
-                <SimpleAreaChart
+                {analytics.totalFocusTime > 0 ? <SimpleAreaChart
                   data={analytics.focusData.map((entry) => ({
                     name: entry.date,
                     value: entry.minutes,
                   }))}
                   color="#3B82F6"
-                />
+                /> : <p>Aucune séance terminée sur cette période.</p>}
               </CardContent>
             </Card>
             <Card>
@@ -115,16 +114,14 @@ export default function Analysis() {
                 <CardTitle>Activités enregistrées sur sept jours</CardTitle>
               </CardHeader>
               <CardContent>
-                <SimplePieChart
+                {analytics.activityData.some((entry) => entry.count > 0) ? <SimplePieChart
                   data={analytics.activityData.map((entry) => ({
                     name: entry.date,
                     value: entry.count,
                   }))}
-                />
+                /> : <p>Aucune activité enregistrée sur cette période.</p>}
                 <p className="text-xs text-muted-foreground mt-2">
-                  Créations de séances et de notes, dernières mises à jour des
-                  tâches et habitudes. Une modification répétée n’est pas un
-                  historique exhaustif.
+                  Tâches et notes créées, habitudes validées et séances de focus terminées.
                 </p>
               </CardContent>
             </Card>

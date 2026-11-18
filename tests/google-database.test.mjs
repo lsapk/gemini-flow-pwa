@@ -11,15 +11,18 @@ await db.exec(`
   create table public.tasks(id uuid primary key default gen_random_uuid(),user_id uuid not null,title text not null,description text,due_date timestamptz,completed boolean not null default false,priority text,updated_at timestamptz default now());
   alter table public.tasks enable row level security;
 `);
-await db.exec(
-  await readFile(
-    new URL(
-      "../supabase/migrations/20261103202446_google_connections.sql",
-      import.meta.url,
+for (const migration of [
+  "20261103202446_google_connections.sql",
+  "20261118094500_guard_google_task_import.sql",
+  "20261118191058_google_task_due_in_paris.sql",
+]) {
+  await db.exec(
+    await readFile(
+      new URL(`../supabase/migrations/${migration}`, import.meta.url),
+      "utf8",
     ),
-    "utf8",
-  ),
-);
+  );
+}
 test.after(async () => {
   await db.close();
 });
@@ -39,6 +42,10 @@ test("anon and authenticated cannot execute private facade or select encrypted O
     try {
       await assert.rejects(
         db.query(`select public.google_store('connection_get',null)`),
+        /permission denied/,
+      );
+      await assert.rejects(
+        db.query(`select public.google_task_import_guarded(null,'{}')`),
         /permission denied/,
       );
       await assert.rejects(

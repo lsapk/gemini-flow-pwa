@@ -6,13 +6,14 @@ export interface PlannableTask {
   due_date?: string | null;
   created_at?: string;
 }
+const parisDateFormatter = new Intl.DateTimeFormat("sv-SE", {
+  timeZone: "Europe/Paris",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
 export function parisDateKey(date: Date): string {
-  return new Intl.DateTimeFormat("sv-SE", {
-    timeZone: "Europe/Paris",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(date);
+  return parisDateFormatter.format(date);
 }
 export function taskDateKey(value?: string | null): string | null {
   if (!value) return null;

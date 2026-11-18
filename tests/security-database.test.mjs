@@ -25,7 +25,10 @@ await db.exec(`
   create table public.journal_entries(id uuid primary key default gen_random_uuid(),user_id uuid not null,title text not null,content text not null,mood text,tags jsonb,offline_id text unique,created_at timestamptz default now(),updated_at timestamptz default now(),synced_at timestamptz);
   create table public.focus_sessions(id uuid primary key default gen_random_uuid(),user_id uuid not null,title text,duration integer not null,started_at timestamptz,completed_at timestamptz,offline_id text unique,created_at timestamptz default now(),updated_at timestamptz default now(),synced_at timestamptz);
   create table public.subtasks(id uuid primary key default gen_random_uuid(),user_id uuid not null,parent_task_id uuid references public.tasks(id),title text);
+  create table public.subobjectives(id uuid primary key default gen_random_uuid(),user_id uuid not null,parent_goal_id uuid not null references public.goals(id) on delete cascade,title text not null,completed boolean not null default false);
   create table public.credentials_entity(id text primary key,data text);
+  create table public.profiles(id uuid primary key default gen_random_uuid(),user_id uuid not null,display_name text);
+  insert into public.profiles(id,user_id,display_name) values ('${bob}','${alice}','Alice profile');
   insert into public.credentials_entity values ('secret','private-token');
   insert into public.goals(id,user_id,title) values ('${bobGoal}','${bob}','Bob private goal');
   insert into public.user_roles(user_id,role) values ('${bob}','admin');
@@ -47,6 +50,22 @@ const migration = await readFile(
   "utf8",
 );
 await db.exec(migration);
+const billingMigration = files.find((name) =>
+  name.endsWith("_activate_ai_credits_and_billing.sql"),
+);
+assert.ok(billingMigration, "CLI-created billing migration must exist");
+const billingSql = await readFile(
+  new URL(`../supabase/migrations/${billingMigration}`, import.meta.url),
+  "utf8",
+);
+await db.exec(billingSql);
+await db.exec(billingSql);
+await db.exec("alter table public.tasks add column subject_id uuid");
+for (const suffix of ["_task_recurrence_and_reminders.sql","_restore_account_backup.sql","_synchronize_goal_progress.sql"]) {
+  const name = files.find((entry) => entry.endsWith(suffix));
+  assert.ok(name);
+  await db.exec(await readFile(new URL(`../supabase/migrations/${name}`, import.meta.url), "utf8"));
+}
 test.after(async () => {
   await db.close();
 });
@@ -105,6 +124,19 @@ test("all public base tables have RLS and automation-engine credentials have no 
     (await sql("select data from public.credentials_entity")).rows[0].data,
     "private-token",
   );
+});
+
+test("legacy profile ownership uses user_id even when its row ID matches a different account", async () => {
+  assert.equal(
+    (await as("authenticated", alice, () => sql("select display_name from public.profiles"))).rows[0].display_name,
+    "Alice profile",
+  );
+  assert.equal(
+    (await as("authenticated", bob, () => sql("select * from public.profiles"))).rows.length,
+    0,
+  );
+  await as("authenticated", bob, () => sql("update public.profiles set display_name='Changed'"));
+  assert.equal((await sql("select display_name from public.profiles")).rows[0].display_name, "Alice profile");
 });
 
 test("web users cannot grant roles, forge entitlements, insert usage or call admin/credit RPCs", async () => {
@@ -306,4 +338,69 @@ test("verified Stripe writes bind customer, ignore replay/old events, and determ
     ).rows[0].usage.tier,
     "free",
   );
+});
+
+test("completing a monthly task adds one occurrence and keeps the Paris day through a shorter month", async () => {
+  const id = "bb000000-0000-4000-8000-000000000001";
+  await as("authenticated", alice, async () => {
+    await sql(`insert into public.tasks(id,user_id,title,due_date,repeat_interval,reminder_at)
+      values($1,$2,'Compte rendu','2027-01-31T12:00:00+01','monthly','2027-01-31T09:30:00+01')`, [id,alice]);
+    await sql("update public.tasks set completed=true where id=$1",[id]);
+    await sql("update public.tasks set completed=false where id=$1",[id]);
+    await sql("update public.tasks set completed=true where id=$1",[id]);
+    const next = await sql(`select id,to_char(due_date at time zone 'Europe/Paris','YYYY-MM-DD HH24:MI') due,
+      to_char(reminder_at at time zone 'Europe/Paris','HH24:MI') reminder from public.tasks where repeated_from=$1`,[id]);
+    assert.equal(next.rows.length,1);
+    assert.equal(next.rows[0].due,"2027-02-28 12:00");
+    assert.equal(next.rows[0].reminder,"09:30");
+    await sql("update public.tasks set completed=true where id=$1",[next.rows[0].id]);
+    assert.equal((await sql("select (due_date at time zone 'Europe/Paris')::date::text as paris_day from public.tasks where repeated_from=$1",[next.rows[0].id])).rows[0].paris_day,"2027-03-31");
+  });
+});
+
+test("account restore maps related records, stays idempotent and validates ownership before committing", async () => {
+  const sourceGoal = "ab000000-0000-4000-8000-000000000001";
+  const sourceTask = "ab000000-0000-4000-8000-000000000002";
+  const firstStep = "ab000000-0000-4000-8000-000000000003";
+  const secondStep = "ab000000-0000-4000-8000-000000000004";
+  const backup = {
+    format:"deepflow-account",version:1,source_user_id:bob,
+    goals:[{id:sourceGoal,user_id:bob,title:"Imported goal",completed:true,progress:100}],
+    tasks:[{id:sourceTask,user_id:bob,title:"Imported task",linked_goal_id:sourceGoal}],
+    subobjectives:[
+      {id:firstStep,user_id:bob,title:"First step",parent_goal_id:sourceGoal,completed:true},
+      {id:secondStep,user_id:bob,title:"Second step",parent_goal_id:sourceGoal,completed:false},
+    ],
+  };
+  await as("authenticated",alice,async () => {
+    const restore = (file) => sql("select public.restore_account_backup($1::jsonb) result",[JSON.stringify(file)]);
+    assert.deepEqual((await restore(backup)).rows[0].result,{inserted:4,skipped:0});
+    assert.deepEqual((await restore(backup)).rows[0].result,{inserted:0,skipped:4});
+    assert.equal((await sql("select g.title from public.tasks t join public.goals g on g.id=t.linked_goal_id where t.title='Imported task'")).rows[0].title,"Imported goal");
+    const readGoalProgress = async () => (await sql(
+      "select progress::int,completed from public.goals where title='Imported goal'"
+    )).rows[0];
+    assert.deepEqual((await sql(
+      "select s.title,s.completed from public.subobjectives s join public.goals g on g.id=s.parent_goal_id where g.title='Imported goal' order by s.title"
+    )).rows, [{title:"First step",completed:true},{title:"Second step",completed:false}]);
+    assert.deepEqual(await readGoalProgress(), {progress:50,completed:false});
+    await sql("update public.goals set progress=100,completed=true where title='Imported goal'");
+    assert.deepEqual(await readGoalProgress(), {progress:50,completed:false});
+    await sql("update public.subobjectives set completed=true where title='Second step'");
+    assert.deepEqual(await readGoalProgress(), {progress:100,completed:true});
+    await sql("update public.subobjectives set completed=false where title='First step'");
+    assert.deepEqual(await readGoalProgress(), {progress:50,completed:false});
+    await sql("delete from public.subobjectives where title in ('First step','Second step')");
+    assert.deepEqual(await readGoalProgress(), {progress:0,completed:false});
+    await sql("update public.goals set progress=100 where title='Imported goal'");
+    assert.deepEqual(await readGoalProgress(), {progress:100,completed:true});
+    await sql("update public.goals set completed=false where title='Imported goal'");
+    assert.deepEqual(await readGoalProgress(), {progress:0,completed:false});
+    await assert.rejects(restore({
+      format:"deepflow-account",version:1,source_user_id:alice,
+      goals:[{id:sourceGoal,title:"Rollback goal"}],
+      tasks:[{id:sourceTask,title:"Invalid reference",linked_goal_id:bobGoal}],
+    }),/Backup reference is missing/);
+    assert.equal((await sql("select count(*)::int n from public.goals where title='Rollback goal'")).rows[0].n,0);
+  });
 });

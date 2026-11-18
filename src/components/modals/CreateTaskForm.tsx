@@ -3,6 +3,7 @@ import React from "react";
 import { useState, useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { taskDateKey } from "@/lib/task-planning";
+import { parisWallTime, toParisInput } from "@/lib/student";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -30,60 +31,44 @@ export default function CreateTaskForm({ onSuccess, task }: CreateTaskFormProps)
   const [description, setDescription] = useState("");
   const [priority, setPriority] = useState<"high" | "medium" | "low">("medium");
   const [dueDate, setDueDate] = useState("");
+  const [repeat, setRepeat] = useState<NonNullable<Task["repeat_interval"]> | "none">("none");
+  const [reminder, setReminder] = useState("");
   const [linkedGoalId, setLinkedGoalId] = useState("none");
   const [goals, setGoals] = useState<Goal[]>([]);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const { user } = useAuth();
   const { suggest, isLoading: isAILoading } = useAIItemAssistant();
 
+  const userId = user?.id;
   useEffect(() => {
-    if (task) {
-      setTitle(task.title);
-      setDescription(task.description || "");
-      setPriority(task.priority);
-      setDueDate(taskDateKey(task.due_date) || "");
-      // Don't call fetchTaskGoalLink here because we already have linked_goal_id in the Task type
-      // and it avoids extra queries. Also ensure the Task type has linked_goal_id.
-      if ('linked_goal_id' in task && task.linked_goal_id) {
-        setLinkedGoalId(task.linked_goal_id);
-      }
-    }
-    fetchGoals();
+    setTitle(task?.title ?? "");
+    setDescription(task?.description ?? "");
+    setPriority(task?.priority ?? "medium");
+    setDueDate(taskDateKey(task?.due_date) || "");
+    setRepeat(task?.repeat_interval ?? "none");
+    setReminder(task?.reminder_at ? toParisInput(task.reminder_at) : "");
+    setLinkedGoalId(task?.linked_goal_id ?? "none");
   }, [task]);
 
-
-  const fetchTaskGoalLink = async (taskId: string) => {
-    if (!user) return;
-    try {
+  useEffect(() => {
+    if (!userId) return;
+    let current = true;
+    const fetchGoals = async () => {
       const { data, error } = await supabase
-        .from('tasks')
-        .select('linked_goal_id')
-        .eq('id', taskId)
-        .eq('user_id', user.id)
-        .single();
-      if (error) throw error;
-      setLinkedGoalId(data?.linked_goal_id || "none");
-    } catch (error) {
-      console.error('Error fetching task goal link:', error);
-      setLinkedGoalId("none");
-    }
-  };
-
-  const fetchGoals = async () => {
-    if (!user) return;
-    try {
-      const { data, error } = await supabase
-        .from('goals')
-        .select('id, title')
-        .eq('user_id', user.id)
-        .eq('completed', false)
-        .order('created_at', { ascending: false });
-      if (error) throw error;
-      setGoals(data || []);
-    } catch (error) {
-      console.error('Error fetching goals:', error);
-    }
-  };
+        .from("goals")
+        .select("id, title, completed")
+        .eq("user_id", userId)
+        .order("created_at", { ascending: false });
+      if (!current) return;
+      if (error) {
+        toast.error("Impossible de charger les objectifs.");
+        return;
+      }
+      setGoals(data.filter((goal) => !goal.completed || goal.id === task?.linked_goal_id));
+    };
+    void fetchGoals();
+    return () => { current = false; };
+  }, [userId, task?.linked_goal_id]);
 
   const handleAISuggest = async () => {
     if (!title.trim()) {
@@ -100,6 +85,10 @@ export default function CreateTaskForm({ onSuccess, task }: CreateTaskFormProps)
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!user || !title.trim()) return;
+    if (!dueDate && (repeat !== "none" || reminder)) {
+      toast.error("Choisissez une échéance pour programmer la tâche.");
+      return;
+    }
 
     setIsSubmitting(true);
     try {
@@ -107,7 +96,15 @@ export default function CreateTaskForm({ onSuccess, task }: CreateTaskFormProps)
         title: title.trim(),
         description: description.trim() || null,
         priority,
-        due_date: dueDate || null,
+        due_date: dueDate === taskDateKey(task?.due_date) ? task?.due_date ?? null : dueDate || null,
+        repeat_interval: repeat === "none" ? null : repeat,
+        reminder_at: reminder
+          ? reminder === (task?.reminder_at ? toParisInput(task.reminder_at) : "")
+            ? task?.reminder_at ?? null
+            : parisWallTime(reminder)
+          : null,
+        repeat_anchor_day: dueDate === taskDateKey(task?.due_date) && repeat === task?.repeat_interval
+          ? task?.repeat_anchor_day ?? null : null,
         user_id: user.id,
         linked_goal_id: linkedGoalId === "none" ? null : linkedGoalId,
       };
@@ -133,8 +130,7 @@ export default function CreateTaskForm({ onSuccess, task }: CreateTaskFormProps)
       toast.success(task ? 'Tâche modifiée !' : 'Tâche créée !');
       onSuccess();
     } catch (error) {
-      console.error("Error saving task:", error);
-      toast.error("Erreur lors de la sauvegarde de la tâche");
+      toast.error(error instanceof Error ? error.message : "Erreur lors de la sauvegarde de la tâche");
     } finally {
       setIsSubmitting(false);
     }
@@ -213,6 +209,29 @@ export default function CreateTaskForm({ onSuccess, task }: CreateTaskFormProps)
           onChange={(e) => setDueDate(e.target.value)}
         />
       </div>
+      {(dueDate || repeat !== "none" || reminder) && (
+        <fieldset className="grid gap-3 sm:grid-cols-2">
+          <legend className="mb-2 text-sm font-medium">Planification</legend>
+          <div className="space-y-2">
+            <Label htmlFor="task-repeat">Répétition</Label>
+            <Select value={repeat} onValueChange={(value: typeof repeat) => setRepeat(value)}>
+              <SelectTrigger id="task-repeat"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="none">Une seule fois</SelectItem>
+                <SelectItem value="daily">Chaque jour</SelectItem>
+                <SelectItem value="weekly">Chaque semaine</SelectItem>
+                <SelectItem value="monthly">Chaque mois</SelectItem>
+              </SelectContent>
+            </Select>
+            {repeat !== "none" && <p className="text-xs text-muted-foreground">La prochaine occurrence est créée à la validation de celle-ci.</p>}
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="task-reminder">Rappel dans Deepflow (heure de Paris)</Label>
+            <Input id="task-reminder" type="datetime-local" value={reminder} onChange={(event) => setReminder(event.target.value)} />
+            <p className="text-xs text-muted-foreground">Le rappel s’affiche quand votre espace est ouvert.</p>
+          </div>
+        </fieldset>
+      )}
 
       <div className="space-y-2">
         <Label htmlFor="linked_goal">Lier à un objectif</Label>

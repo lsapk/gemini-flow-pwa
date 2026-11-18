@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTheme } from "next-themes";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import {
   Download,
   LogOut,
@@ -21,15 +21,22 @@ import {
   createCustomerPortal,
   createCheckoutSession,
   checkSubscriptionStatus,
+  checkoutPlanLabels,
+  type CheckoutPlan,
 } from "@/services/billing";
+import { studentService } from "@/services/student-service";
+import { accountBackupLimit, accountTables, previewAccountBackup } from "@/lib/account-backup";
 import { toast } from "sonner";
 export default function Settings() {
   const { user, signOut, resetPassword } = useAuth();
   const { theme, setTheme } = useTheme();
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const payment = searchParams.get("payment");
   const queryClient = useQueryClient();
   const [busy, setBusy] = useState(false),
     [notice, setNotice] = useState("");
+  const [restorePreview, setRestorePreview] = useState<ReturnType<typeof previewAccountBackup> | null>(null);
   const soundSetting = useQuery({
     queryKey: ["sound-setting", user?.id],
     enabled: Boolean(user),
@@ -77,6 +84,7 @@ export default function Settings() {
   const subscription = useQuery({
     queryKey: ["subscription", user?.id],
     enabled: Boolean(user),
+    staleTime: payment === "success" ? 0 : 30_000,
     queryFn: async () => {
       const result = await checkSubscriptionStatus();
       if (result.error) throw new Error(result.error);
@@ -138,7 +146,7 @@ export default function Settings() {
       setBusy(false);
     }
   };
-  const checkout = async (plan: "basic" | "premium" | "ultimate") => {
+  const checkout = async (plan: CheckoutPlan) => {
     setBusy(true);
     try {
       const result = await createCheckoutSession(plan);
@@ -167,18 +175,10 @@ export default function Settings() {
       const output: Record<string, unknown> = {
         exported_at: new Date().toISOString(),
         version: 1,
+        format: "deepflow-account",
+        source_user_id: user!.id,
       };
-      for (const table of [
-        "tasks",
-        "goals",
-        "habits",
-        "journal_entries",
-        "focus_sessions",
-        "habit_completions",
-        "daily_reflections",
-        "subtasks",
-        "subobjectives",
-      ] as const) {
+      for (const table of accountTables) {
         const rows: unknown[] = [];
         for (let page = 0; ; page += 1) {
           const result = await supabase
@@ -200,6 +200,7 @@ export default function Settings() {
         .maybeSingle();
       if (exportedProfile.error) throw exportedProfile.error;
       output.profile = exportedProfile.data;
+      output.student = await studentService.exportAllData(user!.id);
       const url = URL.createObjectURL(
         new Blob([JSON.stringify(output, null, 2)], {
           type: "application/json",
@@ -217,6 +218,38 @@ export default function Settings() {
       toast.error(
         "L’export a échoué. Aucune donnée incomplète n’a été téléchargée.",
       );
+    } finally {
+      setBusy(false);
+    }
+  };
+  const readBackup = async (file?: File) => {
+    setRestorePreview(null);
+    if (!file) return;
+    setBusy(true);
+    try {
+      if (file.size > accountBackupLimit) throw new Error("Ce fichier dépasse 4 Mio.");
+      setRestorePreview(previewAccountBackup(await file.text()));
+    } catch (error) {
+      toast.error(error instanceof SyntaxError ? "Ce fichier JSON ne peut pas être lu." :
+        error instanceof Error ? error.message : "La sauvegarde ne peut pas être lue.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  const restoreBackup = async () => {
+    if (!restorePreview || busy) return;
+    setBusy(true);
+    try {
+      const { data, error } = await supabase.rpc("restore_account_backup", { p_backup: restorePreview.backup });
+      if (error) throw error;
+      if (!data || typeof data !== "object" || Array.isArray(data) ||
+          typeof data.inserted !== "number" || typeof data.skipped !== "number")
+        throw new Error("Résultat de restauration invalide");
+      setRestorePreview(null);
+      await queryClient.invalidateQueries();
+      toast.success(`${data.inserted} enregistrement(s) restauré(s), ${data.skipped} déjà présent(s).`);
+    } catch {
+      toast.error("La restauration a échoué. Vérifiez le fichier et réessayez.");
     } finally {
       setBusy(false);
     }
@@ -332,14 +365,41 @@ export default function Settings() {
           </Button>
         )}
       </section>
-      <section className="panel p-6">
+      <section id="subscription" className="panel scroll-mt-24 p-6">
         <h2 className="text-base font-semibold">Abonnement et crédits IA</h2>
+        {(payment === "success" || payment === "cancelled") && (
+          <div role="status" className="my-3 space-y-2 rounded-xl border bg-muted/40 p-3 text-sm">
+            <p>
+              {payment === "cancelled"
+                ? "Vous avez quitté la page de paiement."
+                : subscription.data?.subscribed
+                  ? "Votre abonnement est actif."
+                  : "De retour de Stripe. Deepflow affichera votre formule lorsque le paiement aura été vérifié."}
+            </p>
+            {payment === "success" && !subscription.data?.subscribed && (
+              <Button size="sm" variant="outline" disabled={subscription.isFetching} onClick={() => void subscription.refetch()}>
+                Actualiser le statut
+              </Button>
+            )}
+            <Button size="sm" variant="ghost" onClick={() => {
+              setSearchParams((current) => {
+                const next = new URLSearchParams(current);
+                next.delete("payment");
+                return next;
+              }, { replace: true });
+            }}>
+              Fermer le message
+            </Button>
+          </div>
+        )}
         <p className="mb-4 mt-2 text-sm text-muted-foreground">
           {subscription.isLoading
             ? "Vérification…"
             : subscription.isError
               ? "Abonnement non vérifiable actuellement."
-              : subscription.data?.subscribed
+              : subscription.data?.pending_verification
+                ? "Votre abonnement est en cours de vérification."
+                : subscription.data?.subscribed
                 ? `Formule ${subscription.data.subscription_tier}`
                 : "Formule gratuite. Les formules payantes sont vérifiées par Stripe."}
         </p>
@@ -347,7 +407,7 @@ export default function Settings() {
           <Button asChild variant="outline">
             <Link to="/credits">Consulter mes crédits</Link>
           </Button>
-          {subscription.data?.subscribed ? (
+          {subscription.data?.has_billing_account && (
             <Button
               variant="outline"
               onClick={() => void portal()}
@@ -355,21 +415,29 @@ export default function Settings() {
             >
               Gérer dans Stripe
             </Button>
-          ) : (
-            <>
-              {(["basic", "premium", "ultimate"] as const).map((plan) => (
+          )}
+          {subscription.data && !subscription.data.subscribed &&
+            !subscription.data.pending_verification &&
+            subscription.data.offers?.map((plan) => (
                 <Button
                   key={plan}
                   variant="outline"
                   disabled={busy}
                   onClick={() => void checkout(plan)}
                 >
-                  Voir la formule {plan}
+                  Voir la formule {checkoutPlanLabels[plan]}
                 </Button>
-              ))}
-            </>
-          )}
+            ))}
         </div>
+        {subscription.data && !subscription.data.subscribed &&
+          !subscription.data.pending_verification && !subscription.data.offers?.length && (
+            <p className="mt-3 text-sm text-muted-foreground">Les nouvelles formules sont temporairement indisponibles.</p>
+          )}
+        {subscription.data?.pending_verification && (
+          <p className="mt-3 text-sm text-muted-foreground">
+            Si vous disposez d’un reçu, <a className="text-primary underline" href="mailto:deepflow.ia@gmail.com?subject=V%C3%A9rification%20de%20mon%20abonnement">contactez l’assistance pour faire vérifier votre formule</a>.
+          </p>
+        )}
         <p className="mt-4 text-xs text-muted-foreground">
           Le prix et la périodicité sont affichés sur Stripe avant toute
           confirmation de paiement.
@@ -394,7 +462,12 @@ export default function Settings() {
             disabled={busy}
           >
             <Download size={15} className="mr-2" />
-            Exporter mes données principales
+            Exporter mes données
+          </Button>
+          <Button asChild variant="outline">
+            <a href="mailto:deepflow.ia@gmail.com?subject=Demande%20de%20suppression%20de%20compte">
+              Demander la suppression du compte
+            </a>
           </Button>
           <Button
             variant="outline"
@@ -412,10 +485,31 @@ export default function Settings() {
           </Button>
         </div>
         <p className="mt-3 text-xs text-muted-foreground">
-          L’export comprend tâches, objectifs, habitudes, journal, réflexions et
-          sessions. Les données étudiantes disposent de leur propre export dans
-          l’espace étudiant.
+          Le fichier regroupe tâches, objectifs, habitudes, journal,
+          réflexions, sessions et données étudiantes.
         </p>
+        <div className="mt-5 space-y-3 border-t pt-4">
+          <Label htmlFor="deepflow-backup">Restaurer une sauvegarde</Label>
+          <Input id="deepflow-backup" type="file" accept=".json,application/json" disabled={busy}
+            onChange={(event) => {
+              const file = event.currentTarget.files?.[0];
+              event.currentTarget.value = "";
+              void readBackup(file);
+            }}
+          />
+          <p className="text-xs text-muted-foreground">Fichier JSON Deepflow, jusqu’à 4 Mio. Seules les données manquantes sont ajoutées.</p>
+          {restorePreview && (
+            <div className="space-y-2 rounded-lg border p-3 text-sm">
+              <p role="status">{restorePreview.count} enregistrement(s) dans le fichier.</p>
+              <div className="flex flex-wrap gap-2">
+                <Button type="button" onClick={() => void restoreBackup()} disabled={busy || !restorePreview.count}>
+                  Restaurer les données manquantes
+                </Button>
+                <Button type="button" variant="ghost" onClick={() => setRestorePreview(null)} disabled={busy}>Annuler</Button>
+              </div>
+            </div>
+          )}
+        </div>
       </section>
       <div className="flex flex-wrap gap-3">
         <Button asChild variant="outline">

@@ -1,4 +1,5 @@
-import React, { useState, useEffect } from "react";
+import { useRef, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -7,6 +8,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/hooks/useAuth';
 import { toast } from 'sonner';
 import { SubobjectiveForm } from './SubobjectiveForm';
+import { readAllPages } from "@/lib/pagination";
 
 interface Subobjective {
   id: string;
@@ -18,78 +20,70 @@ interface Subobjective {
 
 interface SubobjectiveListProps {
   goalId: string;
+  onProgressChange?: () => void;
 }
 
-export const SubobjectiveList = ({ goalId }: SubobjectiveListProps) => {
+export const SubobjectiveList = ({ goalId, onProgressChange }: SubobjectiveListProps) => {
   const { user } = useAuth();
-  const [subobjectives, setSubobjectives] = useState<Subobjective[]>([]);
+  const userId = user?.id;
+  const writes = useRef(new Set<string>());
   const [isExpanded, setIsExpanded] = useState(true);
   const [showForm, setShowForm] = useState(false);
   const [editingSubobjective, setEditingSubobjective] = useState<Subobjective | null>(null);
-  const [isLoading, setIsLoading] = useState(false);
-
-  const fetchSubobjectives = async () => {
-    if (!user) return;
-
-    try {
-      const { data, error } = await supabase
-        .from('subobjectives')
-        .select('*')
-        .eq('parent_goal_id', goalId)
-        .eq('user_id', user.id)
-        .order('sort_order', { ascending: true });
-
-      if (error) throw error;
-      setSubobjectives(data || []);
-    } catch (error) {
-      console.error('Erreur lors du chargement des sous-objectifs:', error);
-    }
+  const query = useQuery({
+    queryKey: ["subobjectives", userId, goalId],
+    enabled: !!userId,
+    queryFn: ({ signal }) => readAllPages((from, to) => supabase.from("subobjectives")
+      .select("*").eq("parent_goal_id", goalId).eq("user_id", userId)
+      .order("sort_order").order("id").range(from, to).abortSignal(signal)),
+  });
+  const subobjectives = query.data ?? [];
+  const refresh = async () => {
+    await Promise.all([query.refetch(), onProgressChange?.()]);
   };
 
-  useEffect(() => {
-    fetchSubobjectives();
-  }, [goalId, user]);
-
   const toggleCompletion = async (subobjectiveId: string, completed: boolean) => {
-    if (!user) return;
-
+    if (!userId || writes.current.has(subobjectiveId)) return;
+    writes.current.add(subobjectiveId);
     try {
       const { error } = await supabase
         .from('subobjectives')
         .update({ completed })
         .eq('id', subobjectiveId)
-        .eq('user_id', user.id);
+        .eq("parent_goal_id", goalId)
+        .eq('user_id', userId).select("id").single();
 
       if (error) throw error;
 
-      setSubobjectives(prev =>
-        prev.map(sub =>
-          sub.id === subobjectiveId ? { ...sub, completed } : sub
-        )
-      );
+      await refresh();
     } catch (error) {
       console.error('Erreur lors de la mise à jour du sous-objectif:', error);
       toast.error('Erreur lors de la mise à jour');
+    } finally {
+      writes.current.delete(subobjectiveId);
     }
   };
 
   const deleteSubobjective = async (subobjectiveId: string) => {
-    if (!user) return;
-
+    if (!userId || writes.current.has(subobjectiveId)) return;
+    writes.current.add(subobjectiveId);
     try {
       const { error } = await supabase
         .from('subobjectives')
         .delete()
         .eq('id', subobjectiveId)
-        .eq('user_id', user.id);
+        .eq("parent_goal_id", goalId)
+        .eq('user_id', userId).select("id").single();
 
       if (error) throw error;
 
-      setSubobjectives(prev => prev.filter(sub => sub.id !== subobjectiveId));
       toast.success('Sous-objectif supprimé');
+      await refresh();
     } catch (error) {
       console.error('Erreur lors de la suppression du sous-objectif:', error);
       toast.error('Erreur lors de la suppression');
+    } finally {
+      writes.current.delete(subobjectiveId);
     }
   };
 
@@ -101,7 +95,7 @@ export const SubobjectiveList = ({ goalId }: SubobjectiveListProps) => {
   const handleFormSuccess = () => {
     setShowForm(false);
     setEditingSubobjective(null);
-    fetchSubobjectives();
+    void refresh();
   };
 
   const handleFormCancel = () => {
@@ -109,6 +103,15 @@ export const SubobjectiveList = ({ goalId }: SubobjectiveListProps) => {
     setEditingSubobjective(null);
   };
 
+  if (query.isPending) return <p role="status" className="text-sm">Chargement des sous-objectifs…</p>;
+  if (query.isError) {
+    return (
+      <div role="alert" className="space-y-2">
+        <p className="text-sm">Impossible de charger les sous-objectifs.</p>
+        <Button variant="outline" size="sm" onClick={() => query.refetch()}>Réessayer</Button>
+      </div>
+    );
+  }
   if (subobjectives.length === 0 && !showForm) {
     return (
       <Button

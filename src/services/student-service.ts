@@ -186,6 +186,30 @@ export const studentService = {
       tasks,
     };
   },
+  async getCalendarItems(userId: string, start: string, end: string) {
+    const [deadlines, courses] = await Promise.all([
+      allRows(
+        db
+          .from("student_deadlines")
+          .select("id,title,due_at,completed,location")
+          .eq("user_id", userId)
+          .gte("due_at", start)
+          .lt("due_at", end)
+          .order("id"),
+      ),
+      allRows(
+        db
+          .from("student_calendar_events")
+          .select("id,title,starts_at,ends_at,all_day,location")
+          .eq("user_id", userId)
+          .eq("status", "confirmed")
+          .lt("starts_at", end)
+          .or(`starts_at.gte.${start},ends_at.gt.${start}`)
+          .order("id"),
+      ),
+    ]);
+    return { deadlines, courses };
+  },
   async exportAllData(userId: string) {
     const [profile, modules, assessments, deadlines, events] =
       await Promise.all([

@@ -1,5 +1,5 @@
 import { Link } from "react-router-dom";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowRight,
   ArrowUpRight,
@@ -20,6 +20,8 @@ import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { parisDateKey, planTasks, taskDateKey } from "@/lib/task-planning";
 import { readAllPages } from "@/lib/pagination";
+import { shiftDateKey } from "@/lib/habit-progress";
+import { parisWallTime } from "@/lib/student";
 
 export interface OverviewTask {
   id: string;
@@ -110,9 +112,8 @@ export function DashboardView({
   });
   const visible = pending.slice(0, 4);
   const days = Array.from({ length: 7 }, (_, index) => {
-    const date = new Date();
-    date.setDate(date.getDate() - 6 + index);
-    return new Intl.DateTimeFormat("fr-FR", { weekday: "narrow" }).format(date);
+    const date = shiftDateKey(today, index - 6);
+    return new Intl.DateTimeFormat("fr-FR", { weekday: "narrow", timeZone: "UTC" }).format(new Date(date));
   });
   const max = Math.max(30, ...data.week);
   const mainLink = preview ? "/register" : "/tasks";
@@ -400,13 +401,15 @@ export function DashboardView({
 }
 export default function Dashboard() {
   const { user } = useAuth();
+  const client = useQueryClient();
+  const today = parisDateKey(new Date());
   const query = useQuery({
-    queryKey: ["overview", user?.id],
+    queryKey: ["overview", user?.id, today],
     enabled: Boolean(user),
-    queryFn: async () => {
-      const since = new Date();
-      since.setDate(since.getDate() - 6);
-      since.setHours(0, 0, 0, 0);
+    queryFn: async ({ signal }) => {
+      const dates = Array.from({ length: 7 }, (_, index) => shiftDateKey(today, index - 6));
+      const since = parisWallTime(`${dates[0]}T00:00`);
+      const until = parisWallTime(`${shiftDateKey(today, 1)}T00:00`);
       const [tasks, habits, focus] = await Promise.all([
         readAllPages((from, to) =>
           supabase
@@ -414,40 +417,39 @@ export default function Dashboard() {
             .select("id,title,priority,due_date,completed")
             .eq("user_id", user!.id)
             .order("id")
-            .range(from, to),
+            .range(from, to)
+            .abortSignal(signal),
         ),
         supabase
           .from("habits")
           .select("id", { count: "exact", head: true })
           .eq("user_id", user!.id)
-          .eq("is_archived", false),
-        supabase
-          .from("focus_sessions")
-          .select("duration,created_at")
-          .eq("user_id", user!.id)
-          .gte("created_at", since.toISOString()),
-      ]);
-      for (const result of [habits, focus])
-        if (result.error) throw new Error(result.error.message);
-      const dates = Array.from({ length: 7 }, (_, index) => {
-        const date = new Date();
-        date.setDate(date.getDate() - 6 + index);
-        return parisDateKey(date);
-      });
-      const week = dates.map((date) =>
-        Math.round(
-          (focus.data || [])
-            .filter(
-              (session) => parisDateKey(new Date(session.created_at)) === date,
-            )
-            .reduce((sum, session) => sum + session.duration, 0),
+          .eq("is_archived", false)
+          .abortSignal(signal),
+        readAllPages((from, to) =>
+          supabase
+            .from("focus_sessions")
+            .select("duration,completed_at")
+            .eq("user_id", user!.id)
+            .gte("completed_at", since)
+            .lt("completed_at", until)
+            .order("id")
+            .range(from, to)
+            .abortSignal(signal),
         ),
-      );
+      ]);
+      if (habits.error) throw new Error(habits.error.message);
+      const byDay = new Map(dates.map((date) => [date, 0]));
+      for (const session of focus) {
+        const date = taskDateKey(session.completed_at);
+        if (date && byDay.has(date)) byDay.set(date, byDay.get(date)! + Math.max(0, session.duration || 0));
+      }
+      const week = dates.map((date) => Math.round(byDay.get(date)!));
       return {
         tasks,
         habitCount: habits.count || 0,
         week,
-        focusMinutes: week.reduce((a, b) => a + b, 0),
+        focusMinutes: Math.round([...byDay.values()].reduce((a, b) => a + b, 0)),
       };
     },
   });
@@ -483,8 +485,10 @@ export default function Dashboard() {
       .eq("user_id", user!.id)
       .select("id")
       .single();
-    if (!result.error) void query.refetch();
-    else {
+    if (!result.error) {
+      for (const key of ["overview", "tasks", "calendar-local", "analytics", "due-reminders"])
+        void client.invalidateQueries({ queryKey: [key, user!.id] });
+    } else {
       const { toast } = await import("sonner");
       toast.error("La tâche n’a pas pu être mise à jour.");
     }

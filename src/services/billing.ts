@@ -1,6 +1,13 @@
 import { supabase } from "@/integrations/supabase/client";
 
 export type CheckoutPlan = "basic" | "premium" | "ultimate" | "premium_monthly" | "premium_yearly";
+export const checkoutPlanLabels: Record<CheckoutPlan, string> = {
+  basic: "Basic",
+  premium: "Premium",
+  ultimate: "Ultimate",
+  premium_monthly: "Premium mensuel",
+  premium_yearly: "Premium annuel",
+};
 
 function paymentUrl(value: unknown, expectedHost: string): string {
   if (typeof value !== "string") throw new Error("Le service de paiement n’a pas renvoyé de lien.");
@@ -82,6 +89,9 @@ export const checkSubscriptionStatus = async (): Promise<{
   subscribed: boolean;
   subscription_tier?: string | null;
   subscription_end?: string | null;
+  has_billing_account?: boolean;
+  pending_verification?: boolean;
+  offers?: CheckoutPlan[];
   error: string | null;
 }> => {
   try {
@@ -109,6 +119,13 @@ export const checkSubscriptionStatus = async (): Promise<{
       subscribed: data?.subscribed || false,
       subscription_tier: data?.subscription_tier || null,
       subscription_end: data?.subscription_end || null,
+      has_billing_account: data?.has_billing_account === true,
+      pending_verification: data?.pending_verification === true,
+      offers: Array.isArray(data?.offers)
+        ? data.offers.filter((plan: unknown): plan is CheckoutPlan =>
+            typeof plan === "string" && Object.prototype.hasOwnProperty.call(checkoutPlanLabels, plan),
+          )
+        : [],
       error: null,
     };
   } catch (error) {

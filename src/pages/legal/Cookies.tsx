@@ -43,6 +43,17 @@ export default function Cookies() {
               session ou à la déconnexion.
             </li>
             <li>
+              Les brouillons du journal sont conservés dans le stockage de
+              l’onglet pour vous permettre de reprendre votre saisie après un
+              changement de page. Ils sont retirés après enregistrement,
+              abandon ou déconnexion.
+            </li>
+            <li>
+              Si vous choisissez d’enregistrer une copie de votre conversation
+              avec l’assistant IA, elle reste dans le stockage de ce navigateur
+              jusqu’à sa suppression ou à votre déconnexion.
+            </li>
+            <li>
               Le service worker met en cache des fichiers publics de
               l’interface. Il ne met pas en cache les réponses
               d’authentification, API ou les données privées de votre espace.

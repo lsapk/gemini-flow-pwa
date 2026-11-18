@@ -1,5 +1,5 @@
-import React from "react";
-import { useState, useEffect, useRef, useCallback } from "react";
+import React, { useRef, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus, Target, Archive, CalendarIcon, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -7,218 +7,116 @@ import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { useSoundService } from "@/hooks/useSoundService";
-import { calculateHabitStreakMap, calculateStreak, normalizeDaysOfWeek } from "@/services/streakCalculator";
+import { fetchHabitCompletions, groupHabitCompletions } from "@/services/streakCalculator";
+import { calculateHabitProgress, habitFrequency, isHabitScheduledOn, normalizeDaysOfWeek } from "@/lib/habit-progress";
+import { readAllPages } from "@/lib/pagination";
+import { parisDateKey } from "@/lib/task-planning";
 import CreateModal from "@/components/modals/CreateModal";
 import CreateHabitForm from "@/components/modals/CreateHabitForm";
 import { Calendar } from "@/components/ui/calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { format, subDays } from "date-fns";
+import { format, parseISO } from "date-fns";
 import { fr } from "date-fns/locale";
 import { cn } from "@/lib/utils";
 import { toLocalDateKey } from "@/utils/dateUtils";
 import { motion, AnimatePresence } from "framer-motion";
 import { Progress } from "@/components/ui/progress";
-import { 
-  Dialog, 
-  DialogContent, 
-  DialogHeader, 
-  DialogTitle 
-} from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
+  AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import {
-  Tabs,
-  TabsContent,
-  TabsList,
-  TabsTrigger,
-} from "@/components/ui/tabs";
-import HabitList from "@/components/HabitList";
-import { Habit } from "@/types";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import HabitList, { type HabitListItem } from "@/components/HabitList";
 
 export default function Habits() {
-  const [habits, setHabits] = useState<Habit[]>([]);
-  const [archivedHabits, setArchivedHabits] = useState<Habit[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
-  const [editingHabit, setEditingHabit] = useState<Habit | null>(null);
+  const [editingHabit, setEditingHabit] = useState<HabitListItem | null>(null);
   const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
   const [habitToDelete, setHabitToDelete] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState("active");
-  const [selectedDate, setSelectedDate] = useState<Date>(new Date());
+  const [historicalDate, setHistoricalDate] = useState<string>();
   const [showAll, setShowAll] = useState(false);
+  const completionWrites = useRef(new Set<string>());
+  const reorderPending = useRef(false);
   const { user } = useAuth();
   const sound = useSoundService();
+  const queryClient = useQueryClient();
+  const userId = user?.id;
+  const queryKey = ["habit-history", userId];
+  const today = parisDateKey(new Date());
+  const selectedKey = historicalDate ?? today;
+  const selectedDate = parseISO(selectedKey);
+  const isViewingToday = selectedKey === today;
 
+  const historyQuery = useQuery({
+    queryKey,
+    enabled: !!userId,
+    queryFn: async ({ signal }) => {
+      const [rows, events] = await Promise.all([
+        readAllPages((from, to) => supabase.from("habits")
+          .select("*")
+          .eq("user_id", userId)
+          .order("sort_order")
+          .order("created_at", { ascending: false })
+          .order("id")
+          .range(from, to)
+          .abortSignal(signal)),
+        fetchHabitCompletions(userId, undefined, signal),
+      ]);
+      return { rows, completions: groupHabitCompletions(events) };
+    },
+  });
 
-  const todayStr = useRef(toLocalDateKey(new Date()));
+  const allHabits: HabitListItem[] = (historyQuery.data?.rows ?? []).map((habit) => {
+    const dates = historyQuery.data.completions.get(habit.id) ?? new Set<string>();
+    const progress = calculateHabitProgress(dates, habit, selectedKey);
+    return {
+      ...habit,
+      frequency: habitFrequency(habit.frequency),
+      days_of_week: normalizeDaysOfWeek(habit.days_of_week) ?? undefined,
+      streak: progress.streak,
+      total_completions: progress.totalCompletions,
+      is_completed_today: progress.isCompleted,
+      lastCompletion: progress.lastCompletion,
+      periodCount: progress.periodCount,
+      target: progress.target,
+      scheduled: isHabitScheduledOn(habit, selectedKey),
+    };
+  });
+  const existedOnSelectedDate = (habit: HabitListItem) =>
+    habit.is_completed_today || !habit.created_at || parisDateKey(new Date(habit.created_at)) <= selectedKey;
+  const habits = allHabits.filter((habit) =>
+    !habit.is_archived && existedOnSelectedDate(habit) && (showAll || habit.scheduled || habit.is_completed_today)
+  );
+  const archivedHabits = allHabits.filter((habit) => habit.is_archived);
+  const dueHabits = habits.filter((habit) => habit.scheduled || habit.is_completed_today);
+  const completedToday = dueHabits.filter((habit) => habit.is_completed_today).length;
+  const completionRate = dueHabits.length ? Math.round(completedToday / dueHabits.length * 100) : 0;
 
-  const isViewingToday = toLocalDateKey(selectedDate) === todayStr.current;
-
-  const completedToday = habits.filter(h => h.is_completed_today).length;
-  const completionRate = habits.length > 0 ? Math.round((completedToday / habits.length) * 100) : 0;
-
-  const updateHabitInLists = useCallback((habitId: string, updates: Partial<Habit>) => {
-    setHabits(prev => prev.map(h => h.id === habitId ? { ...h, ...updates } : h));
-    setArchivedHabits(prev => prev.map(h => h.id === habitId ? { ...h, ...updates } : h));
-  }, []);
-
-  const hasAttemptedStreakRepair = useRef(false);
-
-  const repairHabitsStreaks = useCallback(async (habitsToRepair: Habit[]) => {
-    if (!user || habitsToRepair.length === 0 || hasAttemptedStreakRepair.current) return;
-
-    hasAttemptedStreakRepair.current = true;
-
-    const repaired = await Promise.all(
-      habitsToRepair.map(async (habit) => {
-        const computedStreak = await calculateStreak(habit.id, user.id, habit.days_of_week);
-        const storedStreak = habit.streak || 0;
-
-        if (computedStreak === storedStreak) return null;
-
-        const { error: updateError } = await supabase
-          .from('habits')
-          .update({ streak: computedStreak })
-          .eq('id', habit.id)
-          .eq('user_id', user.id);
-
-        if (updateError) {
-          console.error(`Unable to repair streak for habit ${habit.id}:`, updateError);
-          return null;
-        }
-
-        return { habitId: habit.id, streak: computedStreak };
-      })
-    );
-
-    repaired.filter(Boolean).forEach((item) => {
-      if (!item) return;
-      updateHabitInLists(item.habitId, { streak: item.streak });
-    });
-  }, [user, updateHabitInLists]);
-
-  const fetchHabits = async (dateToUse: Date = selectedDate) => {
-    if (!user) return;
-    setIsLoading(true);
-    try {
-      const targetDate = toLocalDateKey(dateToUse);
-      const { data, error } = await supabase
-        .from('habits')
-        .select('*')
-        .eq('user_id', user.id)
-        .order('sort_order', { ascending: true })
-        .order('created_at', { ascending: false });
-
-      if (error) throw error;
-
-      const habitIds = (data || []).map((habit) => habit.id);
-
-
-
-
-      const oneYearAgo = toLocalDateKey(subDays(new Date(), 366));
-
-      const { data: completions, error: completionsError } = await supabase
-        .from('habit_completions')
-        .select('habit_id, completed_date')
-        .eq('user_id', user.id)
-        .in('habit_id', habitIds.length > 0 ? habitIds : ['00000000-0000-0000-0000-000000000000'])
-        .gte('completed_date', oneYearAgo)
-        .order('completed_date', { ascending: false });
-
-      if (completionsError) throw completionsError;
-
-      const completionsByHabitAndDate = new Set(
-        (completions || []).map((completion) => `${completion.habit_id}:${completion.completed_date}`)
-      );
-      const streakMap = calculateHabitStreakMap(
-        (data || []).map((habit) => ({ id: habit.id, days_of_week: habit.days_of_week })),
-        completions || [],
-      );
-
-
-      const totalCountsEntries = await Promise.all(
-        habitIds.map(async (id) => {
-          const { count } = await supabase
-            .from('habit_completions')
-            .select('*', { count: 'exact', head: true })
-            .eq('user_id', user.id)
-            .eq('habit_id', id);
-          return [id, count ?? 0] as const;
-        })
-      );
-      const totalCountsMap = Object.fromEntries(totalCountsEntries);
-
-      const habitsWithCompletion = (data || []).map((habit) => {
-        const normalizedDaysOfWeek = normalizeDaysOfWeek(habit.days_of_week);
-        const selectedDay = dateToUse.getDay();
-        const shouldShowForDate = !normalizedDaysOfWeek || normalizedDaysOfWeek.includes(selectedDay);
-
-        return {
-          ...habit,
-          streak: streakMap[habit.id] ?? 0,
-          total_completions: totalCountsMap[habit.id] ?? 0,
-          frequency: habit.frequency as 'daily' | 'weekly' | 'monthly',
-          days_of_week: normalizedDaysOfWeek ?? undefined,
-          is_completed_today: completionsByHabitAndDate.has(`${habit.id}:${targetDate}`),
-          should_show_today: shouldShowForDate
-        };
-      });
-
-
-      const active = habitsWithCompletion.filter(h => !h.is_archived && (showAll || h.should_show_today));
-      const archived = habitsWithCompletion.filter(h => h.is_archived);
-      
-      const normalizedActive = active.map(({ should_show_today, ...habit }) => habit as Habit);
-      const normalizedArchived = archived.map(({ should_show_today, ...habit }) => habit as Habit);
-
-      setHabits(normalizedActive);
-      setArchivedHabits(normalizedArchived);
-
-      if (isViewingToday) {
-        void repairHabitsStreaks([...(normalizedActive || []), ...(normalizedArchived || [])]);
-      }
-    } catch (error) {
-      console.error('Error fetching habits:', error);
-      toast.error('Erreur lors du chargement des habitudes');
-    } finally {
-      setIsLoading(false);
-    }
+  const refreshHabits = async () => {
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey }),
+      queryClient.invalidateQueries({ queryKey: ["analytics", userId] }),
+      queryClient.invalidateQueries({ queryKey: ["overview", userId] }),
+    ]);
   };
 
-  useEffect(() => {
-    hasAttemptedStreakRepair.current = false;
-  }, [user?.id]);
-
-  useEffect(() => {
-
-    todayStr.current = toLocalDateKey(new Date());
-    fetchHabits();
-  }, [user, selectedDate, showAll]);
-
-  const handleEdit = (habit: Habit) => { setEditingHabit(habit); setIsEditModalOpen(true); };
+  const handleEdit = (habit: HabitListItem) => { setEditingHabit(habit); setIsEditModalOpen(true); };
   const requestDelete = (habitId: string) => { setHabitToDelete(habitId); setIsDeleteDialogOpen(true); };
 
   const confirmDelete = async () => {
-    if (!user || !habitToDelete) return;
+    if (!userId || !habitToDelete) return;
     try {
-      const { error } = await supabase.from('habits').delete().eq('id', habitToDelete).eq('user_id', user.id);
+      const { error } = await supabase.from("habits").delete().eq("id", habitToDelete).eq("user_id", userId);
       if (error) throw error;
       sound.playDelete();
-      toast.success('Habitude supprimée !');
-      fetchHabits();
+      toast.success("Habitude supprimée !");
+      await refreshHabits();
     } catch (error) {
-      console.error('Error deleting habit:', error);
-      toast.error('Erreur lors de la suppression de l\'habitude');
+      console.error("Error deleting habit:", error);
+      toast.error("Erreur lors de la suppression de l’habitude");
     } finally {
       setIsDeleteDialogOpen(false);
       setHabitToDelete(null);
@@ -226,142 +124,116 @@ export default function Habits() {
   };
 
   const toggleArchive = async (habitId: string, isArchived: boolean) => {
-    if (!user) return;
+    if (!userId) return;
     try {
-      const { error } = await supabase
-        .from('habits')
-        .update({ is_archived: !isArchived })
-        .eq('id', habitId)
-        .eq('user_id', user.id);
+      const { error } = await supabase.from("habits")
+        .update({ is_archived: !isArchived }).eq("id", habitId).eq("user_id", userId);
       if (error) throw error;
-      toast.success(isArchived ? 'Habitude restaurée !' : 'Habitude archivée !');
-      fetchHabits();
+      toast.success(isArchived ? "Habitude restaurée !" : "Habitude archivée !");
+      await refreshHabits();
     } catch (error) {
-      console.error('Error toggling archive:', error);
-      toast.error('Erreur lors de l\'archivage');
+      console.error("Error toggling archive:", error);
+      toast.error("Erreur lors de l’archivage");
     }
   };
 
   const toggleHabitCompletion = async (habitId: string, isCompleted: boolean) => {
-    if (!user) return;
-    const currentSelectedDate = new Date(selectedDate);
-    const targetDate = toLocalDateKey(currentSelectedDate);
-
-    const habit = habits.find(h => h.id === habitId) || archivedHabits.find(h => h.id === habitId);
-    const normalizedDaysOfWeek = normalizeDaysOfWeek(habit?.days_of_week);
-    if (normalizedDaysOfWeek && normalizedDaysOfWeek.length > 0) {
-      const selectedDay = currentSelectedDate.getDay();
-      if (!normalizedDaysOfWeek.includes(selectedDay)) {
-        sound.playError();
-        toast.error("Cette habitude n'est pas prévue pour cette date");
-        return;
-      }
+    if (!userId || completionWrites.current.has(habitId)) return;
+    const habit = allHabits.find((item) => item.id === habitId);
+    if (!habit) return;
+    if (!isCompleted && !habit.scheduled) {
+      sound.playError();
+      toast.error("Cette habitude n’est pas prévue pour cette date");
+      return;
     }
 
-
-    const previousTotal = habit?.total_completions ?? 0;
-    const nextTotal = Math.max(0, isCompleted ? previousTotal - 1 : previousTotal + 1);
-
-    updateHabitInLists(habitId, {
-      is_completed_today: !isCompleted,
-      total_completions: nextTotal
-    });
-
+    completionWrites.current.add(habitId);
     try {
-      if (isCompleted) {
-
-        const { error: deleteError } = await supabase
-          .from('habit_completions')
-          .delete()
-          .eq('habit_id', habitId)
-          .eq('user_id', user.id)
-          .eq('completed_date', targetDate);
-        if (deleteError) throw deleteError;
-
-        sound.playUncomplete();
-
-
-        const newStreak = await calculateStreak(habitId, user.id, normalizedDaysOfWeek);
-        await supabase.from('habits').update({ streak: newStreak }).eq('id', habitId).eq('user_id', user.id);
-        updateHabitInLists(habitId, { streak: newStreak });
-
-        toast.info("L'habitude n'est plus marquée comme faite.");
-      } else {
-
-        const { error } = await supabase
-          .from('habit_completions')
-          .upsert(
-            { habit_id: habitId, user_id: user.id, completed_date: targetDate },
-            { onConflict: 'habit_id,user_id,completed_date', ignoreDuplicates: true }
+      const { error } = isCompleted
+        ? await supabase.from("habit_completions").delete()
+            .eq("habit_id", habitId).eq("user_id", userId).eq("completed_date", selectedKey)
+        : await supabase.from("habit_completions").upsert(
+            { habit_id: habitId, user_id: userId, completed_date: selectedKey },
+            { onConflict: "habit_id,user_id,completed_date", ignoreDuplicates: true }
           );
-        if (error) throw error;
+      if (error) throw error;
 
+      // The completion row remains authoritative if the stored summary write fails.
+      const refresh = refreshHabits();
+      if (isCompleted) {
+        sound.playUncomplete();
+        toast.info("L’habitude n’est plus marquée comme faite.");
+      } else {
         sound.playComplete();
+        toast.success("Habitude complétée !");
+        if (isViewingToday && dueHabits.every((item) => item.id === habitId || item.is_completed_today)) {
+          setTimeout(() => sound.playSuccess(), 300);
+        }
+      }
 
-
-        const newStreak = await calculateStreak(habitId, user.id, normalizedDaysOfWeek);
-        const completedAt = new Date().toISOString();
-        await supabase.from('habits').update({ 
-          last_completed_at: completedAt, 
-          streak: newStreak 
-        }).eq('id', habitId).eq('user_id', user.id);
-        updateHabitInLists(habitId, {
-          streak: newStreak,
-          last_completed_at: completedAt
-        });
-
-
-
-
-        if (newStreak > 0 && newStreak % 7 === 0) {
+      try {
+        const completions = await fetchHabitCompletions(userId, habitId);
+        const metrics = calculateHabitProgress(completions.map((row) => row.completed_date), habit, today);
+        const last = completions.find((row) => row.completed_date === metrics.lastCompletion);
+        const { error: summaryError } = await supabase.from("habits")
+          .update({ streak: metrics.streak, last_completed_at: last?.created_at ?? null })
+          .eq("id", habitId).eq("user_id", userId);
+        if (summaryError) throw summaryError;
+        if (!isCompleted && metrics.streak > habit.streak && metrics.streak % 7 === 0) {
           sound.playStreakMilestone();
         }
-
-        toast.success('Habitude complétée !');
+      } catch (error) {
+        console.error("Error updating stored habit summary:", error);
       }
-
-
-      const updatedHabits = habits.map(h => h.id === habitId ? { ...h, is_completed_today: !isCompleted } : h);
-      const allDone = updatedHabits.length > 0 && updatedHabits.every(h => h.is_completed_today);
-      if (allDone && !isCompleted) {
-        setTimeout(() => sound.playSuccess(), 300);
-      }
+      await refresh;
     } catch (error) {
-      console.error('Error toggling habit completion:', error);
-
-      updateHabitInLists(habitId, {
-        is_completed_today: isCompleted,
-        total_completions: habit?.total_completions
-      });
+      console.error("Error toggling habit completion:", error);
       sound.playError();
-      toast.error("Erreur lors de la mise à jour de l'habitude");
+      toast.error("Erreur lors de la mise à jour de l’habitude");
+    } finally {
+      completionWrites.current.delete(habitId);
     }
   };
 
-  const handleCreateSuccess = () => { 
-    setIsCreateModalOpen(false); 
+  const handleCreateSuccess = () => {
+    setIsCreateModalOpen(false);
     sound.playCreate();
-    fetchHabits(); 
+    void refreshHabits();
   };
-  const handleEditSuccess = () => { setIsEditModalOpen(false); setEditingHabit(null); fetchHabits(); };
+  const handleEditSuccess = () => {
+    setIsEditModalOpen(false);
+    setEditingHabit(null);
+    void refreshHabits();
+  };
 
-  const handleReorder = async (reorderedHabits: Habit[]) => {
-    if (activeTab === "active") setHabits(reorderedHabits);
-    else setArchivedHabits(reorderedHabits);
+  const handleReorder = async (reorderedHabits: HabitListItem[]) => {
+    if (!userId || reorderPending.current) return;
+    const reorderedIds = new Set(reorderedHabits.map((habit) => habit.id));
+    let next = 0;
+    const reordered = allHabits.map((habit) =>
+      reorderedIds.has(habit.id) ? reorderedHabits[next++] : habit
+    );
 
+    reorderPending.current = true;
     try {
-      const updates = reorderedHabits.map((habit, index) => 
-        supabase.from('habits').update({ sort_order: index }).eq('id', habit.id).eq('user_id', user?.id)
-      );
-      await Promise.all(updates);
+      const results = await Promise.allSettled(reordered.map((habit, index) => {
+        if (habit.sort_order === index) return null;
+        return supabase.from("habits").update({ sort_order: index })
+          .eq("id", habit.id).eq("user_id", userId).select("id").single();
+      }));
+      const failed = results.find((result) => result.status === "rejected" || result.value?.error);
+      if (failed) throw failed.status === "rejected" ? failed.reason : failed.value.error;
     } catch (error) {
-      console.error('Error saving habit order:', error);
-      toast.error("Erreur lors de la sauvegarde de l'ordre");
-      fetchHabits();
+      console.error("Error saving habit order:", error);
+      toast.error("Erreur lors de la sauvegarde de l’ordre");
+    } finally {
+      await refreshHabits();
+      reorderPending.current = false;
     }
   };
 
   const currentHabits = activeTab === "active" ? habits : archivedHabits;
+  const isLoading = historyQuery.isPending;
 
   return (
     <div className="max-w-6xl mx-auto space-y-6">
@@ -370,10 +242,10 @@ export default function Habits() {
         <div className="page-intro flex items-center justify-between">
           <div className="space-y-1">
             <h1 className="text-2xl md:text-3xl font-bold tracking-tight">Habitudes</h1>
-            {habits.length > 0 && (
+            {dueHabits.length > 0 && (
               <div className="flex items-center gap-3">
                 <span className="text-sm text-muted-foreground">
-                  {completedToday}/{habits.length} {isViewingToday ? "aujourd'hui" : format(selectedDate, "dd/MM", { locale: fr })}
+                  {completedToday}/{dueHabits.length} {isViewingToday ? "aujourd'hui" : format(selectedDate, "dd/MM", { locale: fr })}
                 </span>
                 <Progress value={completionRate} className="w-24 h-1.5" />
               </div>
@@ -394,7 +266,7 @@ export default function Habits() {
                 variant="ghost"
                 size="sm"
                 className="text-xs text-primary"
-                onClick={() => setSelectedDate(new Date())}
+                onClick={() => setHistoricalDate(undefined)}
               >
                 Aujourd'hui
               </Button>
@@ -419,10 +291,10 @@ export default function Habits() {
                 <Calendar
                   mode="single"
                   selected={selectedDate}
-                  onSelect={(date) => date && setSelectedDate(date)}
+                  onSelect={(date) => date && setHistoricalDate(toLocalDateKey(date))}
                   initialFocus
                   locale={fr}
-                  disabled={(date) => date > new Date()}
+                  disabled={(date) => toLocalDateKey(date) > today}
                 />
               </PopoverContent>
             </Popover>
@@ -463,7 +335,14 @@ export default function Habits() {
               transition={{ duration: 0.2, ease: [0.2, 0.8, 0.2, 1] }}
             >
               <TabsContent value={activeTab} className="mt-4">
-                {isLoading ? (
+                {historyQuery.isError ? (
+                  <div role="alert" className="rounded-xl border p-4">
+                    <p>Impossible de charger les habitudes.</p>
+                    <Button variant="outline" size="sm" className="mt-2" onClick={() => historyQuery.refetch()}>
+                      Réessayer
+                    </Button>
+                  </div>
+                ) : isLoading ? (
                   <div className="grid gap-3">
                     {[1, 2, 3].map((i) => (
                       <Card key={i} className="animate-pulse backdrop-blur-sm bg-card/60">
@@ -494,7 +373,8 @@ export default function Habits() {
                     onDelete={requestDelete}
                     onEdit={handleEdit}
                     onComplete={toggleHabitCompletion}
-                    onRefresh={fetchHabits}
+                    isViewingToday={isViewingToday}
+                    selectedWeekday={selectedDate.getDay()}
                     onArchive={toggleArchive}
                     onReorder={handleReorder}
                     showArchived={activeTab === "archived"}

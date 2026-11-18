@@ -39,6 +39,7 @@ import {
   syncGoogleTasks,
   type GoogleEvent,
   type GoogleSyncResult,
+  type GoogleTaskSkip,
 } from "@/services/google";
 
 const callbackMessages: Record<string, string> = {
@@ -229,15 +230,25 @@ export default function Connections() {
     try {
       const outcome = await syncGoogleTasks(direction, selectedList);
       setResult(outcome);
+    } catch (problem) {
+      setError(errorMessage(problem));
+    } finally {
       await Promise.all([
         queryClient.invalidateQueries({
           queryKey: ["google-status", user?.id],
         }),
-        queryClient.invalidateQueries({ queryKey: ["tasks"] }),
+        ...(direction === "pull"
+          ? [
+              queryClient.invalidateQueries({ queryKey: ["tasks", user?.id] }),
+              queryClient.invalidateQueries({
+                queryKey: ["calendar-local", user?.id],
+              }),
+              queryClient.invalidateQueries({
+                queryKey: ["student-workspace", user?.id],
+              }),
+            ]
+          : []),
       ]);
-    } catch (problem) {
-      setError(errorMessage(problem));
-    } finally {
       setBusy(null);
     }
   }
@@ -306,23 +317,7 @@ export default function Connections() {
           <AlertDescription>{notice}</AlertDescription>
         </Alert>
       )}
-      {result && (
-        <Alert role="status">
-          <Check className="h-4 w-4" />
-          <AlertTitle>
-            {result.transferred === 0
-              ? "Vos tâches sont à jour"
-              : `${result.transferred} tâche${result.transferred > 1 ? "s" : ""} ${result.direction === "pull" ? "importée" : "envoyée"}${result.transferred > 1 ? "s" : ""}`}
-          </AlertTitle>
-          <AlertDescription>
-            {result.remaining > 0
-              ? `${result.remaining} changement${result.remaining > 1 ? "s" : ""} restant${result.remaining > 1 ? "s" : ""}. Relancez le même transfert pour continuer.`
-              : "Tous les changements de cette liste ont été traités."}
-            {result.skippedDeleted > 0 &&
-              " Les suppressions Google ne suppriment pas vos tâches Deepflow."}
-          </AlertDescription>
-        </Alert>
-      )}
+      {result && <GoogleTaskTransferReport result={result} />}
 
       {(!status.isPending || !isSupabaseConfigured) && (
         <section className="overflow-hidden rounded-2xl border bg-card">
@@ -671,11 +666,10 @@ export default function Connections() {
               </Button>
             </div>
             <p className="mt-4 text-xs leading-5 text-muted-foreground">
-              Importer remplace les champs des tâches liées qui ont changé dans
-              Google. Envoyer transfère toutes vos tâches Deepflow nouvelles ou
-              modifiées vers la liste choisie. Les suppressions et la hiérarchie
-              des sous-tâches ne sont pas propagées. Chaque clic traite jusqu’à
-              40 changements.
+              Importer applique les changements Google. Envoyer transfère vos
+              tâches Deepflow nouvelles ou modifiées vers la liste choisie. Si
+              une tâche a changé des deux côtés, les deux versions sont
+              conservées. Chaque clic traite jusqu’à 40 changements.
             </p>
             <div className="mt-6 space-y-3 border-t pt-5 text-xs">
               <div className="flex justify-between gap-4">
@@ -691,5 +685,66 @@ export default function Connections() {
         </div>
       )}
     </div>
+  );
+}
+
+const taskSkipDescriptions: Record<GoogleTaskSkip, string> = {
+  conflict: "Modifications en conflit. Vérifiez les deux versions.",
+  invalid: "Date, contenu ou paramètres de planification incompatibles.",
+  assigned: "Tâches attribuées à modifier dans Google Docs ou Chat.",
+};
+
+function GoogleTaskTransferReport({ result }: { result: GoogleSyncResult }) {
+  const skipReasons = (
+    Object.keys(taskSkipDescriptions) as GoogleTaskSkip[]
+  ).filter((reason) => (result.skipped?.[reason] || 0) > 0);
+  const changed = result.transferred > 0;
+  const partial =
+    result.remaining > 0 ||
+    skipReasons.length > 0 ||
+    Boolean(result.interruption);
+  const action = result.direction === "pull" ? "importée" : "envoyée";
+  const plural = result.transferred > 1 ? "s" : "";
+  return (
+    <Alert role="status">
+      <Check className="h-4 w-4" />
+      <AlertTitle>
+        {changed
+          ? `${result.transferred} tâche${plural} ${action}${plural}`
+          : partial
+            ? "Aucune tâche transférée"
+            : "Vos tâches sont à jour"}
+      </AlertTitle>
+      <AlertDescription className="space-y-2">
+        {result.interruption && <p>{result.interruption.message}</p>}
+        {result.remaining > 0 && (
+          <p>
+            Changements restants ({result.remaining}). Relancez le même
+            transfert pour continuer.
+          </p>
+        )}
+        {skipReasons.length > 0 && (
+          <ul className="list-disc space-y-1 pl-5">
+            {skipReasons.map((reason) => {
+              const titles = result.examples
+                ?.filter((entry) => entry.reason === reason)
+                .map((entry) => entry.title);
+              return (
+                <li key={reason}>
+                  {result.skipped?.[reason]} · {taskSkipDescriptions[reason]}
+                  {titles?.length ? ` ${titles.join(" · ")}` : ""}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+        {result.skippedDeleted > 0 && (
+          <p>
+            Tâches supprimées dans Google ignorées ({result.skippedDeleted}).
+            Les copies Deepflow sont conservées.
+          </p>
+        )}
+      </AlertDescription>
+    </Alert>
   );
 }

@@ -1,51 +1,40 @@
-import React from "react";
-
 import { supabase } from "@/integrations/supabase/client";
-
-type HabitSchedule = {
-  id: string;
-  days_of_week?: number[] | null;
-};
+import { readAllPages } from "@/lib/pagination";
+import {
+  calculateHabitProgress,
+  normalizeDaysOfWeek,
+  type HabitSchedule,
+} from "@/lib/habit-progress";
+import { parisDateKey } from "@/lib/task-planning";
 
 type HabitCompletionRow = {
-  habit_id: string;
+  habit_id: string | null;
   completed_date: string;
 };
 
-function normalizeDayValue(day: number): number {
-  if (day === 7) return 0;
-  return day;
-}
-
-function normalizeDaysOfWeek(daysOfWeek?: number[] | null): number[] | null {
-  if (!daysOfWeek || daysOfWeek.length === 0) return null;
-
-  const normalized = Array.from(
-    new Set(
-      daysOfWeek
-        .map((day) => normalizeDayValue(day))
-        .filter((day) => Number.isInteger(day) && day >= 0 && day <= 6),
-    ),
-  ).sort((a, b) => a - b);
-
-  return normalized.length === 0 ? null : normalized;
-}
-
-function formatDateKey(date: Date): string {
-  const y = date.getFullYear();
-  const m = String(date.getMonth() + 1).padStart(2, "0");
-  const d = String(date.getDate()).padStart(2, "0");
-  return `${y}-${m}-${d}`;
-}
-
-function getScheduledDays(daysOfWeek?: number[] | null): Set<number> | null {
-  const normalizedDays = normalizeDaysOfWeek(daysOfWeek);
-
-  if (!normalizedDays || normalizedDays.length === 7) {
-    return null;
+export function groupHabitCompletions(completions: HabitCompletionRow[]) {
+  const byHabit = new Map<string, Set<string>>();
+  for (const { habit_id, completed_date } of completions) {
+    if (!habit_id) continue;
+    const dates = byHabit.get(habit_id) ?? new Set<string>();
+    dates.add(completed_date);
+    byHabit.set(habit_id, dates);
   }
+  return byHabit;
+}
 
-  return new Set(normalizedDays);
+export function fetchHabitCompletions(userId: string, habitId?: string, signal?: AbortSignal) {
+  return readAllPages((from, to) => {
+    let query = supabase
+      .from("habit_completions")
+      .select("habit_id, completed_date, created_at")
+      .eq("user_id", userId)
+      .not("habit_id", "is", null)
+      .order("id")
+      .range(from, to);
+    if (habitId) query = query.eq("habit_id", habitId);
+    return signal ? query.abortSignal(signal) : query;
+  });
 }
 
 export function calculateStreakFromDates(
@@ -53,61 +42,20 @@ export function calculateStreakFromDates(
   daysOfWeek?: number[] | null,
   baseDate: Date = new Date(),
 ): number {
-  const completedSet = new Set(completionDates);
-  if (completedSet.size === 0) return 0;
-
-  const scheduledDays = getScheduledDays(daysOfWeek);
-  const cursor = new Date(baseDate);
-  cursor.setHours(0, 0, 0, 0);
-
-  const isScheduledToday = !scheduledDays || scheduledDays.has(cursor.getDay());
-  const todayKey = formatDateKey(cursor);
-
-  if (isScheduledToday && !completedSet.has(todayKey)) {
-    cursor.setDate(cursor.getDate() - 1);
-  }
-
-  let streak = 0;
-  let remainingChecks = 366;
-
-  while (remainingChecks > 0) {
-    const dayOfWeek = cursor.getDay();
-    const isScheduled = !scheduledDays || scheduledDays.has(dayOfWeek);
-
-    if (isScheduled) {
-      const dateKey = formatDateKey(cursor);
-      if (!completedSet.has(dateKey)) break;
-      streak += 1;
-    }
-
-    cursor.setDate(cursor.getDate() - 1);
-    remainingChecks -= 1;
-  }
-
-  return streak;
+  return calculateHabitProgress(completionDates, { days_of_week: daysOfWeek }, parisDateKey(baseDate)).streak;
 }
 
 export function calculateHabitStreakMap(
-  habits: HabitSchedule[],
+  habits: (HabitSchedule & { id: string })[],
   completions: HabitCompletionRow[],
   baseDate: Date = new Date(),
 ): Record<string, number> {
-  const completionMap = new Map<string, Set<string>>();
-
-  completions.forEach(({ habit_id, completed_date }) => {
-    const existing = completionMap.get(habit_id) ?? new Set<string>();
-    existing.add(completed_date);
-    completionMap.set(habit_id, existing);
-  });
-
-  return habits.reduce<Record<string, number>>((acc, habit) => {
-    acc[habit.id] = calculateStreakFromDates(
-      completionMap.get(habit.id) ?? [],
-      habit.days_of_week,
-      baseDate,
-    );
-    return acc;
-  }, {});
+  const completionMap = groupHabitCompletions(completions);
+  const date = parisDateKey(baseDate);
+  return Object.fromEntries(habits.map((habit) => [
+    habit.id,
+    calculateHabitProgress(completionMap.get(habit.id) ?? [], habit, date).streak,
+  ]));
 }
 
 export async function calculateStreak(
@@ -115,16 +63,9 @@ export async function calculateStreak(
   userId: string,
   daysOfWeek?: number[] | null,
 ): Promise<number> {
-  const { data: completions } = await supabase
-    .from("habit_completions")
-    .select("completed_date")
-    .eq("habit_id", habitId)
-    .eq("user_id", userId)
-    .order("completed_date", { ascending: false })
-    .limit(366);
-
+  const completions = await fetchHabitCompletions(userId, habitId);
   return calculateStreakFromDates(
-    (completions ?? []).map((completion) => completion.completed_date),
+    completions.map(({ completed_date }) => completed_date),
     daysOfWeek,
   );
 }

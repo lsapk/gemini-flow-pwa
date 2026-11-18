@@ -2754,6 +2754,10 @@ export type Database = {
       };
       tasks: {
         Row: {
+          repeat_interval: "daily" | "weekly" | "monthly" | null;
+          reminder_at: string | null;
+          repeat_anchor_day: number | null;
+          repeated_from: string | null;
           completed: boolean;
           created_at: string | null;
           description: string | null;
@@ -2772,6 +2776,10 @@ export type Database = {
           user_id: string;
         };
         Insert: {
+          repeat_interval?: "daily" | "weekly" | "monthly" | null;
+          reminder_at?: string | null;
+          repeat_anchor_day?: number | null;
+          repeated_from?: string | null;
           completed?: boolean;
           created_at?: string | null;
           description?: string | null;
@@ -2790,6 +2798,10 @@ export type Database = {
           user_id: string;
         };
         Update: {
+          repeat_interval?: "daily" | "weekly" | "monthly" | null;
+          reminder_at?: string | null;
+          repeat_anchor_day?: number | null;
+          repeated_from?: string | null;
           completed?: boolean;
           created_at?: string | null;
           description?: string | null;
@@ -3681,6 +3693,7 @@ export type Database = {
       };
     };
     Functions: {
+      restore_account_backup: { Args: { p_backup: Json }; Returns: Json };
       get_ai_usage: { Args: Record<PropertyKey, never>; Returns: Json };
       auth_user_is_admin: { Args: never; Returns: boolean };
       batch_sync_offline_data: {

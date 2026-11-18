@@ -3,6 +3,14 @@ import { HttpError, requiredEnv } from "./http.ts";
 
 export const plans = ["basic", "premium", "ultimate", "premium_monthly", "premium_yearly"] as const;
 export type Plan = typeof plans[number];
+export function checkoutOffers(): Plan[] {
+  if (Deno.env.get("STRIPE_BILLING_READY") !== "true" ||
+      !Deno.env.get("STRIPE_SECRET_KEY") || !Deno.env.get("STRIPE_WEBHOOK_SECRET"))
+    return [];
+  return plans.filter((plan) =>
+    /^price_[A-Za-z0-9]+$/.test(Deno.env.get(`STRIPE_PRICE_${plan.toUpperCase()}`) ?? "")
+  );
+}
 export function stripeClient() {
   return new Stripe(requiredEnv("STRIPE_SECRET_KEY"), { apiVersion: "2023-10-16", httpClient: Stripe.createFetchHttpClient(), timeout: 15000, maxNetworkRetries: 1 });
 }

@@ -1,5 +1,5 @@
-import React from "react";
-import { useState, useEffect } from "react";
+import { useRef, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { Plus, Target, Trophy } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -34,11 +34,10 @@ import {
 } from "@/components/ui/tabs";
 import { GoalList } from "@/components/GoalList";
 import { Goal } from "@/types";
+import { readAllPages } from "@/lib/pagination";
 
 export default function Goals() {
-  const [goals, setGoals] = useState<Goal[]>([]);
-  const [completedGoals, setCompletedGoals] = useState<Goal[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const reorderPending = useRef(false);
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [editingGoal, setEditingGoal] = useState<Goal | null>(null);
@@ -46,35 +45,30 @@ export default function Goals() {
   const [goalToDelete, setGoalToDelete] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState("ongoing");
   const { user } = useAuth();
+  const userId = user?.id;
+  const goalQuery = useQuery({
+    queryKey: ["goals-page", userId],
+    enabled: !!userId,
+    queryFn: async ({ signal }) => {
+      const [rows, subobjectives] = await Promise.all([
+        readAllPages((from, to) => supabase.from("goals").select("*")
+          .eq("user_id", userId).order("sort_order")
+          .order("created_at", { ascending: false }).order("id")
+          .range(from, to).abortSignal(signal)),
+        readAllPages((from, to) => supabase.from("subobjectives").select("parent_goal_id")
+          .eq("user_id", userId).order("id").range(from, to).abortSignal(signal)),
+      ]);
+      const parents = new Set(subobjectives.map((item) => item.parent_goal_id));
+      return rows.map((goal) => ({ ...goal, hasSubobjectives: parents.has(goal.id) }));
+    },
+  });
+  const allGoals = goalQuery.data ?? [];
+  const goals = allGoals.filter((goal) => !goal.completed);
+  const completedGoals = allGoals.filter((goal) => goal.completed);
+  const isLoading = goalQuery.isPending;
+  const fetchGoals = () => goalQuery.refetch();
 
   const avgProgress = goals.length > 0 ? Math.round(goals.reduce((sum, g) => sum + (g.progress || 0), 0) / goals.length) : 0;
-
-  const fetchGoals = async () => {
-    if (!user) return;
-    try {
-      const { data, error } = await supabase
-        .from('goals')
-        .select('*')
-        .eq('user_id', user.id)
-        .order('sort_order', { ascending: true })
-        .order('created_at', { ascending: false });
-
-      if (error) throw error;
-
-      const ongoing = (data || []).filter(g => !g.completed);
-      const completed = (data || []).filter(g => g.completed);
-      
-      setGoals(ongoing);
-      setCompletedGoals(completed);
-    } catch (error) {
-      console.error('Error fetching goals:', error);
-      toast.error('Erreur lors du chargement des objectifs');
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  useEffect(() => { fetchGoals(); }, [user]);
 
   const handleEdit = (goal: Goal) => { setEditingGoal(goal); setIsEditModalOpen(true); };
   const requestDelete = (goalId: string) => { setGoalToDelete(goalId); setIsDeleteDialogOpen(true); };
@@ -99,18 +93,26 @@ export default function Goals() {
   const handleEditSuccess = () => { setIsEditModalOpen(false); setEditingGoal(null); fetchGoals(); };
 
   const handleReorder = async (reorderedGoals: Goal[]) => {
-    if (activeTab === "ongoing") setGoals(reorderedGoals);
-    else setCompletedGoals(reorderedGoals);
-
+    if (!userId || reorderPending.current) return;
+    const byId = new Set(reorderedGoals.map((goal) => goal.id));
+    const currentOrder = new Map(allGoals.map((goal) => [goal.id, goal.sort_order]));
+    let index = 0;
+    const newOrder = allGoals.map((goal) => byId.has(goal.id) ? reorderedGoals[index++] : goal);
+    reorderPending.current = true;
     try {
-      const updates = reorderedGoals.map((goal, index) => 
-        supabase.from('goals').update({ sort_order: index }).eq('id', goal.id).eq('user_id', user?.id)
-      );
-      await Promise.all(updates);
+      const results = await Promise.allSettled(newOrder.map((goal, sortOrder) => {
+        if (currentOrder.get(goal.id) === sortOrder) return null;
+        return supabase.from("goals").update({ sort_order: sortOrder })
+          .eq("id", goal.id).eq("user_id", userId).select("id").single()
+      }));
+      const failure = results.find((result) => result.status === "rejected" || result.value?.error);
+      if (failure) throw failure.status === "rejected" ? failure.reason : failure.value.error;
     } catch (error) {
       console.error('Error saving goal order:', error);
       toast.error("Erreur lors de la sauvegarde de l'ordre");
-      fetchGoals();
+    } finally {
+      await fetchGoals();
+      reorderPending.current = false;
     }
   };
 
@@ -160,7 +162,14 @@ export default function Goals() {
             transition={{ duration: 0.2, ease: [0.2, 0.8, 0.2, 1] }}
           >
             <TabsContent value={activeTab} className="mt-4">
-              {isLoading ? (
+              {goalQuery.isError ? (
+                <div role="alert" className="rounded-xl border p-4">
+                  <p>Impossible de charger les objectifs.</p>
+                  <Button variant="outline" size="sm" className="mt-2" onClick={() => fetchGoals()}>
+                    Réessayer
+                  </Button>
+                </div>
+              ) : isLoading ? (
                 <div className="grid gap-3">
                   {[1, 2, 3].map((i) => (
                     <Card key={i} className="animate-pulse backdrop-blur-sm bg-card/60">

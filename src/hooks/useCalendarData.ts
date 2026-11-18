@@ -1,5 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
+import {
+  parisCalendarDay,
+  shiftCalendarDay,
+  type parisCalendarWeek,
+} from "@/lib/calendar-form";
+import { studentService } from "@/services/student-service";
 import { useAuth } from "./useAuth";
 
 export interface CalendarItem {
@@ -7,32 +13,22 @@ export interface CalendarItem {
   title: string;
   description?: string;
   date: string;
-  type: "task" | "habit" | "goal" | "google_event";
+  type: "task" | "goal" | "student_course" | "student_deadline";
   completed?: boolean;
-  priority?: string;
-  category?: string;
-  source?: "local" | "google";
+  allDay?: boolean;
+  endsAt?: string;
+  location?: string;
 }
 
-export function localDay(date: Date): string {
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
-}
-export function calendarWeek(selectedDate: Date) {
-  const start = new Date(selectedDate);
-  start.setDate(start.getDate() - ((start.getDay() + 6) % 7));
-  start.setHours(0, 0, 0, 0);
-  const end = new Date(start);
-  end.setDate(end.getDate() + 7);
-  return { start, end };
-}
-
-export function useCalendarData(selectedDate: Date) {
+export function useCalendarData({
+  first,
+  next,
+  start,
+  end,
+}: ReturnType<typeof parisCalendarWeek>) {
   const { user } = useAuth();
-  const { start, end } = calendarWeek(selectedDate);
-  const first = localDay(start),
-    last = localDay(end);
   const query = useQuery({
-    queryKey: ["calendar-local", user?.id, first, last],
+    queryKey: ["calendar-local", user?.id, start, end],
     enabled: Boolean(user),
     queryFn: async () => {
       const tasks: CalendarItem[] = [],
@@ -42,8 +38,8 @@ export function useCalendarData(selectedDate: Date) {
           .from("tasks")
           .select("id,title,description,due_date,completed")
           .eq("user_id", user!.id)
-          .gte("due_date", first)
-          .lt("due_date", last)
+          .gte("due_date", start)
+          .lt("due_date", end)
           .order("id")
           .range(offset, offset + 499);
         if (error)
@@ -58,7 +54,6 @@ export function useCalendarData(selectedDate: Date) {
             date: task.due_date!,
             completed: task.completed,
             type: "task" as const,
-            source: "local" as const,
           })),
         );
         if (!data || data.length < 500) break;
@@ -68,8 +63,8 @@ export function useCalendarData(selectedDate: Date) {
           .from("goals")
           .select("id,title,description,target_date,completed")
           .eq("user_id", user!.id)
-          .gte("target_date", first)
-          .lt("target_date", last)
+          .gte("target_date", shiftCalendarDay(first, -1))
+          .lt("target_date", next)
           .order("id")
           .range(offset, offset + 499);
         if (error)
@@ -77,26 +72,63 @@ export function useCalendarData(selectedDate: Date) {
             "Vos objectifs ne peuvent pas être chargés. Réessayez.",
           );
         goals.push(
-          ...(data || []).map((goal) => ({
-            id: goal.id,
-            title: goal.title,
-            description: goal.description || undefined,
-            date: goal.target_date!,
-            completed: goal.completed,
-            type: "goal" as const,
-            source: "local" as const,
-          })),
+          ...(data || [])
+            .filter((goal) => {
+              const day = parisCalendarDay(goal.target_date!);
+              return day >= first && day < next;
+            })
+            .map((goal) => ({
+              id: goal.id,
+              title: goal.title,
+              description: goal.description || undefined,
+              date: goal.target_date!,
+              completed: goal.completed,
+              type: "goal" as const,
+            })),
         );
         if (!data || data.length < 500) break;
       }
-      return [...tasks, ...goals].sort((a, b) => a.date.localeCompare(b.date));
+      return [...tasks, ...goals];
+    },
+    retry: false,
+  });
+  const student = useQuery({
+    queryKey: ["calendar-local", user?.id, "student", start, end],
+    enabled: Boolean(user),
+    queryFn: async (): Promise<CalendarItem[]> => {
+      const { deadlines, courses } = await studentService.getCalendarItems(
+        user!.id,
+        start,
+        end,
+      );
+      return [
+        ...deadlines.map((item) => ({
+          id: item.id,
+          title: item.title,
+          date: item.due_at,
+          type: "student_deadline" as const,
+          completed: item.completed,
+          location: item.location,
+        })),
+        ...courses.map((item) => ({
+          id: item.id!,
+          title: item.title,
+          date: item.starts_at!,
+          type: "student_course" as const,
+          allDay: item.all_day,
+          endsAt: item.ends_at || undefined,
+          location: item.location,
+        })),
+      ];
     },
     retry: false,
   });
   return {
-    items: query.data || [],
-    isLoading: query.isLoading,
-    error: query.error,
-    reload: query.refetch,
+    items: [...(query.data || []), ...(student.data || [])].sort(
+      (a, b) => Date.parse(a.date) - Date.parse(b.date),
+    ),
+    isLoading: query.isLoading || student.isLoading,
+    error: query.error || student.error,
+    reload: () => Promise.all([query.refetch(), student.refetch()]),
   };
 }

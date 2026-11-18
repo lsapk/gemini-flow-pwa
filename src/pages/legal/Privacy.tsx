@@ -63,7 +63,7 @@ export default function Privacy() {
               </p>
               <ul className="list-disc list-inside space-y-2 text-muted-foreground">
                 <li><strong className="text-foreground">Supabase</strong> : hébergement de la base de données et authentification (UE/US)</li>
-                <li><strong className="text-foreground">Google AI (Gemini)</strong> : messages et contexte que vous choisissez de transmettre à l’IA. Ces contenus ne sont pas garantis anonymes. Les entrées du journal et réflexions sont exclues sauf activation explicite de leur partage. Le traitement dépend des <a href="https://aistudio.google.com/docs/terms" target="_blank" rel="noopener noreferrer" className="underline">conditions du service Gemini utilisé</a>.</li>
+                <li><strong className="text-foreground">Gemini</strong> : les messages et le contexte sélectionnés sont transmis à Google AI, directement ou via la passerelle Lovable selon la configuration de Deepflow. Les entrées du journal et les réflexions sont incluses uniquement si vous activez leur partage. <a href="https://aistudio.google.com/docs/terms" target="_blank" rel="noopener noreferrer" className="underline">Conditions du service Gemini</a>.</li>
                 <li><strong className="text-foreground">Google Calendar et Tasks</strong> : connexion facultative, révocable depuis Connexions. Les transferts de tâches et modifications de calendrier nécessitent une action de votre part.</li>
                 <li><strong className="text-foreground">Stripe</strong> : traitement sécurisé des paiements par carte bancaire</li>
               </ul>

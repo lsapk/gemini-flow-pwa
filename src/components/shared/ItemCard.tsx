@@ -153,6 +153,7 @@ export function ItemCard({
                 <CheckCircle
                   checked={!!isCompleted}
                   onChange={() => onComplete?.()}
+                  disabled={!onComplete}
                   size="lg"
                 />
               )}

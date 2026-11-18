@@ -5,16 +5,19 @@ import {
   CalendarDays,
   ChevronLeft,
   ChevronRight,
+  Download,
   ExternalLink,
   Plus,
   RefreshCw,
 } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
+import { useCalendarData } from "@/hooks/useCalendarData";
 import {
-  calendarWeek,
-  localDay,
-  useCalendarData,
-} from "@/hooks/useCalendarData";
+  parisCalendarDay,
+  parisCalendarWeek,
+  shiftCalendarDay,
+} from "@/lib/calendar-form";
+import { formatStudentDate } from "@/lib/student";
 import { isSupabaseConfigured } from "@/integrations/supabase/client";
 import {
   deleteGoogleEvent,
@@ -51,16 +54,21 @@ function message(error: unknown) {
     : "Cette action n’a pas pu aboutir. Réessayez.";
 }
 function displayDay(date: string) {
-  return new Date(`${date.slice(0, 10)}T12:00:00`).toLocaleDateString("fr-FR", {
-    weekday: "long",
-    day: "numeric",
-    month: "long",
-  });
+  return new Date(`${parisCalendarDay(date)}T12:00:00Z`).toLocaleDateString(
+    "fr-FR",
+    {
+      timeZone: "Europe/Paris",
+      weekday: "long",
+      day: "numeric",
+      month: "long",
+    },
+  );
 }
 function eventTiming(event: GoogleEvent) {
   if (event.start.date)
     return `${displayDay(event.start.date)} · Toute la journée`;
   return new Date(event.start.dateTime!).toLocaleString("fr-FR", {
+    timeZone: "Europe/Paris",
     weekday: "short",
     day: "numeric",
     month: "short",
@@ -69,19 +77,31 @@ function eventTiming(event: GoogleEvent) {
   });
 }
 
+const itemDetails = {
+  task: { label: "Tâche", path: "/tasks" },
+  goal: { label: "Objectif", path: "/goals" },
+  student_course: { label: "Cours", path: "/student?tab=schedule" },
+  student_deadline: {
+    label: "Échéance étudiante",
+    path: "/student?tab=deadlines",
+  },
+};
+
 export default function CalendarPage() {
   const { user } = useAuth();
   const client = useQueryClient();
-  const [date, setDate] = useState(() => localDay(new Date()));
+  const [date, setDate] = useState(() =>
+    parisCalendarDay(new Date().toISOString()),
+  );
   const [calendarId, setCalendarId] = useState("");
   const [editor, setEditor] = useState<{ event?: GoogleEvent } | null>(null);
   const [deleting, setDeleting] = useState<GoogleEvent | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const selectedDate = new Date(`${date}T12:00:00`);
-  const { start, end } = calendarWeek(selectedDate);
-  const local = useCalendarData(selectedDate);
+  const week = parisCalendarWeek(date);
+  const { first, start, end } = week;
+  const local = useCalendarData(week);
   const status = useQuery({
     queryKey: ["google-status", user?.id],
     queryFn: getGoogleStatus,
@@ -107,15 +127,8 @@ export default function CalendarPage() {
     (item) => item.id === selectedCalendar,
   );
   const events = useQuery({
-    queryKey: [
-      "google-events",
-      user?.id,
-      selectedCalendar,
-      start.toISOString(),
-      end.toISOString(),
-    ],
-    queryFn: () =>
-      getGoogleEvents(selectedCalendar, start.toISOString(), end.toISOString()),
+    queryKey: ["google-events", user?.id, selectedCalendar, start, end],
+    queryFn: () => getGoogleEvents(selectedCalendar, start, end),
     enabled:
       Boolean(connected && selectedCalendar) &&
       !resources.isFetching &&
@@ -129,9 +142,7 @@ export default function CalendarPage() {
   const canWrite = calendar?.writable && status.data?.canEditCalendar;
 
   function moveWeek(delta: number) {
-    const next = new Date(selectedDate);
-    next.setDate(next.getDate() + delta * 7);
-    setDate(localDay(next));
+    setDate(shiftCalendarDay(date, delta * 7));
   }
   async function refresh() {
     setError("");
@@ -140,6 +151,32 @@ export default function CalendarPage() {
       client.invalidateQueries({ queryKey: ["google-status", user?.id] }),
       client.invalidateQueries({ queryKey: ["google-events", user?.id] }),
     ]);
+  }
+  function downloadWeek() {
+    const entries = [
+      ...local.items.map((item) => ({
+        date: item.date,
+        details: `${displayDay(item.date)} · ${itemDetails[item.type].label}`,
+        title: item.title,
+      })),
+      ...(events.data?.events ?? []).map((event) => ({
+        date: event.start.date ?? event.start.dateTime!,
+        details: `${eventTiming(event)} · Google Agenda`,
+        title: event.summary,
+      })),
+    ].sort((a, b) => Date.parse(a.date) - Date.parse(b.date));
+    const report = [
+      `Deepflow — semaine du ${displayDay(first)}`,
+      "Heure de Paris. Copie enregistrée sur cet appareil.",
+      "",
+      ...entries.map((entry) => `${entry.details} — ${entry.title.replace(/[\r\n]+/g, " ")}`),
+    ].join("\n");
+    const url = URL.createObjectURL(new Blob([report], { type: "text/plain;charset=utf-8" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `deepflow-planning-${first}.txt`;
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
   async function saved() {
     setEditor(null);
@@ -174,19 +211,23 @@ export default function CalendarPage() {
           <p className="eyebrow">Votre semaine</p>
           <h1 className="page-title">Calendrier</h1>
           <p className="mt-3 text-sm text-muted-foreground">
-            Vos rendez-vous et vos échéances, dans un même espace.
+            Vos rendez-vous et vos échéances en heure de Paris.
           </p>
         </div>
-        <Button
-          variant="outline"
-          onClick={() => void refresh()}
-          disabled={working}
-        >
-          <RefreshCw
-            className={`mr-2 h-4 w-4 ${working ? "animate-spin" : ""}`}
-          />
-          Actualiser
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button
+            variant="outline"
+            onClick={downloadWeek}
+            disabled={working || local.isLoading || (!local.items.length && !events.data?.events.length)}
+          >
+            <Download className="mr-2 h-4 w-4" aria-hidden="true" />
+            Télécharger la semaine
+          </Button>
+          <Button variant="outline" onClick={() => void refresh()} disabled={working}>
+            <RefreshCw className={`mr-2 h-4 w-4 ${working ? "animate-spin" : ""}`} aria-hidden="true" />
+            Actualiser
+          </Button>
+        </div>
       </header>
       <section
         className="calendar-toolbar panel flex flex-wrap items-center justify-between gap-4 p-4"
@@ -204,7 +245,8 @@ export default function CalendarPage() {
           </Button>
           <span className="text-sm font-medium">
             Semaine du{" "}
-            {start.toLocaleDateString("fr-FR", {
+            {new Date(`${first}T12:00:00Z`).toLocaleDateString("fr-FR", {
+              timeZone: "Europe/Paris",
               day: "numeric",
               month: "long",
               year: "numeric",
@@ -231,11 +273,17 @@ export default function CalendarPage() {
             value={date}
             required
             onChange={(event) => {
-              if (/^\d{4}-\d{2}-\d{2}$/.test(event.target.value))
+              if (
+                /^\d{4}-\d{2}-\d{2}$/.test(event.target.value) &&
+                event.target.validity.valid
+              )
                 setDate(event.target.value);
             }}
           />
-          <Button variant="ghost" onClick={() => setDate(localDay(new Date()))}>
+          <Button
+            variant="ghost"
+            onClick={() => setDate(parisCalendarDay(new Date().toISOString()))}
+          >
             Aujourd’hui
           </Button>
         </div>
@@ -256,7 +304,7 @@ export default function CalendarPage() {
             <div>
               <h2 className="text-xl font-semibold">Google Calendar</h2>
               <p className="mt-1 text-xs text-muted-foreground">
-                Horaires : {Intl.DateTimeFormat().resolvedOptions().timeZone}
+                Horaires en heure de Paris.
               </p>
             </div>
             <Button asChild size="sm" variant="outline">
@@ -425,9 +473,9 @@ export default function CalendarPage() {
           )}
         </section>
         <section className="panel min-w-0 p-5 md:p-7">
-          <h2 className="text-xl font-semibold">Échéances Deepflow</h2>
+          <h2 className="text-xl font-semibold">Calendrier Deepflow</h2>
           <p className="mt-2 text-sm leading-6 text-muted-foreground">
-            Vos tâches et objectifs datés. Ces éléments restent dans Deepflow.
+            Vos tâches, objectifs, cours et échéances étudiantes.
           </p>
           {local.isLoading ? (
             <p role="status" className="py-8 text-sm text-muted-foreground">
@@ -438,11 +486,22 @@ export default function CalendarPage() {
               {local.items.map((item) => (
                 <li key={`${item.type}-${item.id}`} className="py-4">
                   <p className="text-xs text-muted-foreground">
-                    {displayDay(item.date)} ·{" "}
-                    {item.type === "task" ? "Tâche" : "Objectif"}
+                    {item.type === "student_deadline" ||
+                    (item.type === "student_course" && !item.allDay)
+                      ? formatStudentDate(item.date)
+                      : displayDay(item.date)}
+                    {item.type === "student_course" &&
+                      (item.allDay
+                        ? " · Toute la journée"
+                        : item.endsAt && item.endsAt !== item.date
+                          ? ` → ${formatStudentDate(item.endsAt)}`
+                          : "")}
+                    {" · "}
+                    {itemDetails[item.type].label}
+                    {item.location && ` · ${item.location}`}
                   </p>
                   <Link
-                    to={item.type === "task" ? "/tasks" : "/goals"}
+                    to={itemDetails[item.type].path}
                     className={`mt-2 inline-block text-sm font-medium hover:underline ${item.completed ? "text-muted-foreground line-through" : ""}`}
                   >
                     {item.title}
@@ -458,8 +517,7 @@ export default function CalendarPage() {
           ) : (
             !local.error && (
               <p className="mt-6 rounded-xl bg-muted/40 p-5 text-sm text-muted-foreground">
-                Aucune échéance cette semaine. Ajoutez une date à une tâche pour
-                la retrouver ici.
+                Aucun élément Deepflow cette semaine.
               </p>
             )
           )}

@@ -19,7 +19,7 @@ export default function Login() {
     [error, setError] = useState("");
   const from =
     typeof location.state?.from === "string" &&
-    /^\/(?!\/)/.test(location.state.from)
+    /^\/(?![\\/])/.test(location.state.from)
       ? location.state.from
       : "/dashboard";
   if (user) return <Navigate to={from} replace />;

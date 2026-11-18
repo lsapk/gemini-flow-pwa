@@ -198,6 +198,37 @@ test("provider rejection and transport errors trigger one failure refund", async
   }
 });
 
+test("an existing Lovable configuration uses the same validated history and credit ledger", async () => {
+  reset();
+  const previous = env.get("GEMINI_MODEL");
+  env.delete("GEMINI_MODEL");
+  env.set("LOVABLE_API_KEY", "test-gateway-key");
+  try {
+    globalThis.fetch = async (url, init) => {
+      assert.equal(url, "https://ai.gateway.lovable.dev/v1/chat/completions");
+      assert.equal(init.headers.Authorization, "Bearer test-gateway-key");
+      const body = JSON.parse(init.body);
+      assert.equal(body.model, "google/gemini-2.5-flash");
+      assert.deepEqual(body.messages.slice(1), [
+        { role: "assistant", content: "Previous answer" },
+        { role: "user", content: "Next question" },
+      ]);
+      return Response.json({ choices: [{ message: { content: "Gateway answer" } }] });
+    };
+    const response = await aiHandler("chat")(request({
+      message: "Next question",
+      context: { recent_messages: [{ role: "assistant", content: "Previous answer" }] },
+    }));
+    assert.equal(response.status, 200);
+    assert.equal((await response.json()).response, "Gateway answer");
+    assert.equal(state.calls.filter((call) => call[2] === "reserve_ai_credit").length, 1);
+    assert.equal(state.calls.filter((call) => call[2] === "finish_ai_credit").length, 1);
+  } finally {
+    env.set("GEMINI_MODEL", previous);
+    env.delete("LOVABLE_API_KEY");
+  }
+});
+
 test("disallowed origins and non-POST requests cannot reach authentication", async () => {
   reset();
   assert.equal(

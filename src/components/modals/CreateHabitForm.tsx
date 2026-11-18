@@ -14,10 +14,12 @@ import { supabase } from "@/integrations/supabase/client";
 import { useAIItemAssistant } from "@/hooks/useAIItemAssistant";
 import { Habit } from "@/types";
 import { Sparkles, Loader2 } from "lucide-react";
+import { habitFrequency, maxHabitTarget, normalizeDaysOfWeek } from "@/lib/habit-progress";
+import { readAllPages } from "@/lib/pagination";
 
 interface CreateHabitFormProps {
   onSuccess: () => void;
-  habit?: Habit | null;
+  habit?: (Habit & { linked_goal_id?: string | null }) | null;
 }
 
 interface Goal {
@@ -41,19 +43,21 @@ export default function CreateHabitForm({ onSuccess, habit }: CreateHabitFormPro
   const { user } = useAuth();
   const { toast } = useToast();
   const { suggest, isLoading: isAILoading } = useAIItemAssistant();
+  const userId = user?.id;
+  const linkedGoalId = habit?.linked_goal_id;
+  const maxTarget = maxHabitTarget(formData);
 
   useEffect(() => {
     if (habit) {
       setFormData({
         title: habit.title,
         description: habit.description || '',
-        frequency: habit.frequency,
+        frequency: habitFrequency(habit.frequency),
         category: habit.category || '',
         target: habit.target,
-        linked_goal_id: 'none',
-        days_of_week: habit.days_of_week || []
+        linked_goal_id: habit.linked_goal_id ?? 'none',
+        days_of_week: normalizeDaysOfWeek(habit.days_of_week) ?? []
       });
-      fetchHabitGoalLink(habit.id);
     } else {
       setFormData({
         title: '',
@@ -65,41 +69,32 @@ export default function CreateHabitForm({ onSuccess, habit }: CreateHabitFormPro
         days_of_week: []
       });
     }
-    fetchGoals();
   }, [habit]);
 
+  useEffect(() => {
+    if (!userId) return;
+    const controller = new AbortController();
+    setGoals([]);
+    void readAllPages((from, to) => {
+      const query = supabase.from('goals').select('id, title').eq('user_id', userId)
+        .order('created_at', { ascending: false }).order('id').range(from, to)
+        .abortSignal(controller.signal);
+      return linkedGoalId
+        ? query.or(`completed.eq.false,id.eq.${linkedGoalId}`)
+        : query.eq('completed', false);
+    }).then((rows) => {
+      if (!controller.signal.aborted) setGoals(rows);
+    }).catch((error) => {
+      if (!controller.signal.aborted) console.error('Error fetching goals:', error);
+    });
+    return () => controller.abort();
+  }, [linkedGoalId, userId]);
 
-
-  const fetchHabitGoalLink = async (habitId: string) => {
-    if (!user) return;
-    try {
-      const { data, error } = await supabase
-        .from('habits')
-        .select('linked_goal_id')
-        .eq('id', habitId)
-        .eq('user_id', user.id)
-        .single();
-      if (error) throw error;
-      setFormData(prev => ({ ...prev, linked_goal_id: data?.linked_goal_id || 'none' }));
-    } catch (error) {
-      console.error('Error fetching habit goal link:', error);
-    }
-  };
-
-  const fetchGoals = async () => {
-    if (!user) return;
-    try {
-      const { data, error } = await supabase
-        .from('goals')
-        .select('id, title')
-        .eq('user_id', user.id)
-        .eq('completed', false)
-        .order('created_at', { ascending: false });
-      if (error) throw error;
-      setGoals(data || []);
-    } catch (error) {
-      console.error('Error fetching goals:', error);
-    }
+  const updateFrequency = (frequency: string, updates: Partial<typeof formData> = {}) => {
+    setFormData((previous) => {
+      const next = { ...previous, ...updates, frequency: habitFrequency(frequency) };
+      return { ...next, target: Math.min(next.target, maxHabitTarget(next)) };
+    });
   };
 
   const handleAISuggest = async () => {
@@ -109,12 +104,10 @@ export default function CreateHabitForm({ onSuccess, habit }: CreateHabitFormPro
     }
     const result = await suggest({ type: "habit", title: formData.title });
     if (result && 'frequency' in result) {
-      setFormData(prev => ({
-        ...prev,
-        description: result.description || prev.description,
-        frequency: result.frequency || prev.frequency,
-        category: result.category || prev.category,
-      }));
+      updateFrequency(result.frequency || formData.frequency, {
+        description: result.description || formData.description,
+        category: result.category || formData.category,
+      });
     }
   };
 
@@ -122,6 +115,10 @@ export default function CreateHabitForm({ onSuccess, habit }: CreateHabitFormPro
     e.preventDefault();
     if (!user || !formData.title.trim()) {
       toast({ title: "Erreur", description: "Le titre est obligatoire.", variant: "destructive" });
+      return;
+    }
+    if (!Number.isInteger(formData.target) || formData.target < 1 || formData.target > maxTarget) {
+      toast({ title: "Objectif invalide", description: `Choisissez entre 1 et ${maxTarget} validations.`, variant: "destructive" });
       return;
     }
 
@@ -225,7 +222,7 @@ export default function CreateHabitForm({ onSuccess, habit }: CreateHabitFormPro
         ) : (
           <Select
             value={formData.frequency}
-            onValueChange={(value) => setFormData(prev => ({ ...prev, frequency: value }))}
+            onValueChange={updateFrequency}
           >
             <SelectTrigger>
               <SelectValue placeholder="Choisir la fréquence" />
@@ -253,17 +250,19 @@ export default function CreateHabitForm({ onSuccess, habit }: CreateHabitFormPro
         )}
       </div>
 
-      <div>
-        <Label htmlFor="target">Objectif numérique</Label>
+      {formData.frequency !== 'daily' && <div>
+        <Label htmlFor="target">{formData.frequency === 'weekly' ? 'Validations par semaine' : 'Validations par mois'}</Label>
         <Input
           id="target"
           type="number"
           min="1"
+          max={maxTarget}
+          step="1"
           value={formData.target}
           onChange={(e) => setFormData(prev => ({ ...prev, target: parseInt(e.target.value) || 1 }))}
           placeholder="1"
         />
-      </div>
+      </div>}
 
       <div>
         <Label>Jours de la semaine (optionnel)</Label>
@@ -285,17 +284,10 @@ export default function CreateHabitForm({ onSuccess, habit }: CreateHabitFormPro
               <Checkbox
                 checked={formData.days_of_week.includes(day.value)}
                 onCheckedChange={(checked) => {
-                  if (checked) {
-                    setFormData(prev => ({
-                      ...prev,
-                      days_of_week: [...prev.days_of_week, day.value].sort()
-                    }));
-                  } else {
-                    setFormData(prev => ({
-                      ...prev,
-                      days_of_week: prev.days_of_week.filter(d => d !== day.value)
-                    }));
-                  }
+                  const days = checked === true
+                    ? [...formData.days_of_week, day.value]
+                    : formData.days_of_week.filter((value) => value !== day.value);
+                  updateFrequency(formData.frequency, { days_of_week: days });
                 }}
               />
             </div>
@@ -314,6 +306,9 @@ export default function CreateHabitForm({ onSuccess, habit }: CreateHabitFormPro
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="none">Aucun objectif</SelectItem>
+            {linkedGoalId && !goals.some((goal) => goal.id === linkedGoalId) && (
+              <SelectItem value={linkedGoalId}>Objectif lié</SelectItem>
+            )}
             {goals.map((goal) => (
               <SelectItem key={goal.id} value={goal.id}>
                 {goal.title}

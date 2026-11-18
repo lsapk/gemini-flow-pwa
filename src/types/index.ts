@@ -24,6 +24,7 @@ export interface Goal {
   target_date?: string;
   progress: number;
   completed: boolean;
+  hasSubobjectives?: boolean;
   created_at: string;
   updated_at?: string;
   user_id: string;
@@ -40,6 +41,9 @@ export interface Task {
   created_at?: string;
   updated_at?: string;
   linked_goal_id?: string | null;
+  repeat_interval?: "daily" | "weekly" | "monthly" | null;
+  reminder_at?: string | null;
+  repeat_anchor_day?: number | null;
 }
 
 export interface JournalEntry {

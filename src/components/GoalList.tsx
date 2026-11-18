@@ -1,7 +1,7 @@
-import React, { useState } from "react";
+import { useRef, useState } from "react";
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { Target, Trophy, Sparkles } from 'lucide-react';
+import { Target, Sparkles } from 'lucide-react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import AutoPilot from '@/pages/AutoPilot';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -10,7 +10,7 @@ import { toast } from 'sonner';
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { SubobjectiveList } from './SubobjectiveList';
-import { ItemCard, FilterBar, ViewMode, ProgressRing } from "@/components/shared/ItemCard";
+import { ItemCard, FilterBar, ViewMode } from "@/components/shared/ItemCard";
 import { Progress } from "@/components/ui/progress";
 import {
   DndContext,
@@ -43,7 +43,6 @@ interface SortableGoalCardProps {
   goal: Goal;
   onEdit: (goal: Goal) => void;
   onDelete: (goalId: string) => void;
-  onStatusUpdate: (id: string, completed: boolean) => void;
   userId: string | undefined;
   isExpanded: boolean;
   onToggleExpanded: (goalId: string) => void;
@@ -54,13 +53,13 @@ function SortableGoalCard({
   goal, 
   onEdit, 
   onDelete, 
-  onStatusUpdate, 
   userId,
   isExpanded,
   onToggleExpanded,
   onRefresh 
 }: SortableGoalCardProps) {
   const [roadmapOpen, setRoadmapOpen] = useState(false);
+  const progressWrite = useRef(false);
   const {
     attributes,
     listeners,
@@ -75,17 +74,23 @@ function SortableGoalCard({
     transition,
   };
 
-  const handleProgressIncrement = async () => {
-    const newProgress = Math.min(100, goal.progress + 10);
-    const { error } = await supabase
-      .from('goals')
-      .update({ progress: newProgress })
-      .eq('id', goal.id)
-      .eq('user_id', userId);
-    
-    if (!error) {
-      toast.success('Progrès mis à jour +10%');
-      onRefresh?.();
+  const updateProgress = async (progress: number) => {
+    if (!userId || goal.hasSubobjectives || progressWrite.current) return;
+    progressWrite.current = true;
+    try {
+      const { data, error } = await supabase.from("goals")
+        .update({ progress, completed: progress === 100 })
+        .eq("id", goal.id).eq("user_id", userId)
+        .eq("progress", goal.progress).eq("completed", goal.completed)
+        .select("progress").single();
+      if (error || data.progress !== progress) throw error ?? new Error("Goal progress changed");
+      toast.success(progress === 100 ? "Objectif terminé !" : goal.completed ? "Objectif réactivé !" : "Progression mise à jour");
+    } catch (error) {
+      console.error("Error updating goal progress:", error);
+      toast.error("Impossible de mettre à jour la progression");
+    } finally {
+      await onRefresh?.();
+      progressWrite.current = false;
     }
   };
 
@@ -95,7 +100,7 @@ function SortableGoalCard({
         type="goal"
         data={goal}
         variant={isExpanded ? 'expanded' : 'standard'}
-        onComplete={() => onStatusUpdate(goal.id, goal.completed)}
+        onComplete={goal.hasSubobjectives ? undefined : () => updateProgress(goal.completed ? 0 : 100)}
         onEdit={() => onEdit(goal)}
         onDelete={() => onDelete(goal.id)}
         isDragging={isDragging}
@@ -108,12 +113,15 @@ function SortableGoalCard({
             <div className="flex-1">
               <div className="flex items-center justify-between mb-1.5">
                 <span className="text-sm font-medium">{goal.progress}%</span>
-                {!goal.completed && goal.progress < 100 && (
+                {goal.hasSubobjectives && (
+                  <span className="text-xs text-muted-foreground">Selon les sous-objectifs</span>
+                )}
+                {!goal.hasSubobjectives && !goal.completed && goal.progress < 100 && (
                   <Button 
                     variant="outline" 
                     size="sm" 
                     className="h-6 px-2 text-xs"
-                    onClick={handleProgressIncrement}
+                    onClick={() => updateProgress(Math.min(100, goal.progress + 10))}
                   >
                     +10%
                   </Button>
@@ -165,7 +173,7 @@ function SortableGoalCard({
                 exit={{ height: 0, opacity: 0 }}
                 transition={{ duration: 0.2 }}
               >
-                <SubobjectiveList goalId={goal.id} />
+                <SubobjectiveList goalId={goal.id} onProgressChange={onRefresh} />
               </motion.div>
             )}
           </AnimatePresence>
@@ -225,32 +233,13 @@ export const GoalList = ({ goals, loading, onEdit, onDelete, onReorder, onRefres
     setExpandedGoals(newExpanded);
   };
 
-  const updateGoalStatus = async (id: string, completed: boolean) => {
-    if (!user) return;
-
-    try {
-      const { error } = await supabase
-        .from('goals')
-        .update({ completed: !completed })
-        .eq('id', id)
-        .eq('user_id', user.id);
-
-      if (error) throw error;
-      
-      toast.success(`Objectif ${!completed ? 'complété' : 'réactivé'} !`);
-      onRefresh?.();
-    } catch (error) {
-      console.error('Error updating goal:', error);
-      toast.error('Erreur lors de la mise à jour de l\'objectif');
-    }
-  };
-
   const handleDragEnd = (event: DragEndEvent) => {
     const { active, over } = event;
     
     if (over && active.id !== over.id) {
       const oldIndex = goals.findIndex((g) => g.id === active.id);
       const newIndex = goals.findIndex((g) => g.id === over.id);
+      if (oldIndex < 0 || newIndex < 0) return;
       const newGoals = arrayMove(goals, oldIndex, newIndex);
       onReorder?.(newGoals);
     }
@@ -328,7 +317,6 @@ export const GoalList = ({ goals, loading, onEdit, onDelete, onReorder, onRefres
                   goal={goal}
                   onEdit={onEdit}
                   onDelete={onDelete}
-                  onStatusUpdate={updateGoalStatus}
                   userId={user?.id}
                   isExpanded={expandedGoals.has(goal.id)}
                   onToggleExpanded={toggleExpanded}

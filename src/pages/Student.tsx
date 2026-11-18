@@ -1,6 +1,6 @@
 import { useState, type FormEvent, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import {
   ArrowUpRight,
   BookOpen,
@@ -133,6 +133,8 @@ function ExternalLink({
 export default function Student() {
   const { user, isLoading: authLoading } = useAuth();
   const queryClient = useQueryClient();
+  const [searchParams] = useSearchParams();
+  const requestedTab = searchParams.get("tab");
   const [profileOpen, setProfileOpen] = useState(false);
   const [moduleEditor, setModuleEditor] =
     useState<Partial<StudentModule> | null>(null);
@@ -181,6 +183,45 @@ export default function Student() {
     enabled: !!user && !!key && isSupabaseConfigured && profileQuery.isSuccess,
   });
   const workspace = workspaceQuery.data;
+  const knownSources = [
+    ...new Set(
+      (workspace?.events || []).flatMap((item) =>
+        item.source_key ? [item.source_key] : [],
+      ),
+    ),
+  ].sort((a, b) => a.localeCompare(b, "fr"));
+  const previewKeys = new Set(preview?.events.map(calendarEventKey));
+  const matchingSources = new Map<string, number>();
+  for (const item of workspace?.events || []) {
+    if (item.source_key && previewKeys.has(calendarEventKey(item))) {
+      matchingSources.set(
+        item.source_key,
+        (matchingSources.get(item.source_key) || 0) + 1,
+      );
+    }
+  }
+  const otherMatches = [...matchingSources.keys()].filter(
+    (name) => name !== source.trim(),
+  );
+  const savedSource = new Map(
+    (workspace?.events ?? [])
+      .filter((item) => item.source_key === source.trim() && item.status === "confirmed")
+      .map((item) => [calendarEventKey(item), item]),
+  );
+  const confirmedPreview = preview?.events.filter((item) => item.status === "confirmed") ?? [];
+  const newCourses = confirmedPreview.filter((item) => !savedSource.has(calendarEventKey(item))).length;
+  const shiftedCourses = confirmedPreview.filter((item) => {
+    const prior = savedSource.get(calendarEventKey(item));
+    return prior?.starts_at && item.starts_at && Date.parse(prior.starts_at) !== Date.parse(item.starts_at);
+  }).length;
+  const coveredDays = confirmedPreview.flatMap((item) => item.starts_at ? [Date.parse(item.starts_at)] : []);
+  const firstIncoming = Math.min(...coveredDays);
+  const lastIncoming = Math.max(...coveredDays);
+  const absentCourses = [...savedSource.entries()].filter(([eventKey, item]) => {
+    if (!item.starts_at || previewKeys.has(eventKey)) return false;
+    const start = Date.parse(item.starts_at);
+    return start >= firstIncoming && start <= lastIncoming;
+  });
   const modules = workspace?.modules || [];
   const assessments = workspace?.assessments || [];
   const deadlines = [...(workspace?.deadlines || [])].sort((a, b) =>
@@ -212,6 +253,7 @@ export default function Student() {
         queryKey: ["student-workspace", user?.id],
       }),
       queryClient.invalidateQueries({ queryKey: ["tasks", user?.id] }),
+      queryClient.invalidateQueries({ queryKey: ["calendar-local", user?.id] }),
     ]);
   }
   async function run(action: () => Promise<unknown>, success: string) {
@@ -574,7 +616,15 @@ export default function Student() {
                     </Card>
                   ))}
                 </div>
-                <Tabs defaultValue="modules" className="space-y-6">
+                <Tabs
+                  key={requestedTab}
+                  defaultValue={
+                    requestedTab === "schedule" || requestedTab === "deadlines"
+                      ? requestedTab
+                      : "modules"
+                  }
+                  className="space-y-6"
+                >
                   <TabsList className="grid h-auto w-full grid-cols-2 gap-1 bg-muted/60 p-1 sm:inline-flex sm:w-auto">
                     <TabsTrigger value="modules">
                       <BookOpen className="mr-2 h-4 w-4" />
@@ -913,6 +963,15 @@ export default function Student() {
                           const overdue =
                             !item.completed &&
                             item.due_at < new Date().toISOString();
+                          const revisionDate =
+                            task?.due_date &&
+                            (task.due_date.includes("T")
+                              ? toParisInput(task.due_date).slice(0, 10)
+                              : task.due_date);
+                          const revisionAfterDeadline =
+                            revisionDate &&
+                            revisionDate >
+                              toParisInput(item.due_at).slice(0, 10);
                           return (
                             <Card
                               key={item.id}
@@ -966,15 +1025,47 @@ export default function Student() {
                                     </p>
                                   )}
                                   {task && (
-                                    <Link
-                                      className="mt-2 inline-flex items-center gap-1 text-xs text-primary hover:underline"
-                                      to="/tasks"
-                                    >
-                                      {task.completed
-                                        ? "Révision terminée"
-                                        : `Révision : ${task.title}`}
-                                      <ArrowUpRight className="h-3 w-3" />
-                                    </Link>
+                                    <div className="mt-2">
+                                      <Link
+                                        className="inline-flex items-center gap-1 text-xs text-primary hover:underline"
+                                        to={{
+                                          pathname: "/tasks",
+                                          search: new URLSearchParams({
+                                            status: "all",
+                                            q: task.title,
+                                          }).toString(),
+                                        }}
+                                      >
+                                        {task.completed
+                                          ? "Révision terminée"
+                                          : "Révision à faire"}{" "}
+                                        · {task.title}
+                                        <ArrowUpRight className="h-3 w-3" />
+                                      </Link>
+                                      {revisionDate && (
+                                        <p className="mt-1 text-xs text-muted-foreground">
+                                          Prévue le{" "}
+                                          {formatStudentDate(
+                                            `${revisionDate}T12:00:00Z`,
+                                            true,
+                                          )}
+                                        </p>
+                                      )}
+                                      {(!revisionDate ||
+                                        revisionAfterDeadline) && (
+                                        <p className="mt-1 text-xs text-amber-600 dark:text-amber-400">
+                                          {revisionDate
+                                            ? "La tâche de révision est prévue après l’échéance."
+                                            : "La tâche de révision n’a plus de date."}
+                                        </p>
+                                      )}
+                                      {item.completed && !task.completed && (
+                                        <p className="mt-1 text-xs text-amber-600 dark:text-amber-400">
+                                          L’échéance est terminée et la tâche de
+                                          révision est encore ouverte.
+                                        </p>
+                                      )}
+                                    </div>
                                   )}
                                 </div>
                                 <div className="flex flex-wrap items-center gap-1">
@@ -1099,6 +1190,29 @@ export default function Student() {
                           </CardDescription>
                         </CardHeader>
                         <CardContent className="space-y-4">
+                          {knownSources.length > 0 && (
+                            <Field
+                              id="calendar-existing-source"
+                              label="Réimporter dans une source existante"
+                            >
+                              <select
+                                id="calendar-existing-source"
+                                className={selectClass}
+                                value={
+                                  knownSources.includes(source) ? source : ""
+                                }
+                                disabled={busy}
+                                onChange={(event) =>
+                                  setSource(event.target.value)
+                                }
+                              >
+                                <option value="">Nouvelle source</option>
+                                {knownSources.map((name) => (
+                                  <option key={name}>{name}</option>
+                                ))}
+                              </select>
+                            </Field>
+                          )}
                           <Field id="calendar-source" label="Nom de la source">
                             <Input
                               id="calendar-source"
@@ -1111,9 +1225,9 @@ export default function Student() {
                             />
                           </Field>
                           <p className="text-xs leading-relaxed text-muted-foreground">
-                            Réutilisez exactement ce nom pour les prochains
-                            imports du même groupe. Un nouveau nom crée une
-                            source distincte.
+                            Pour actualiser les cours d’un groupe, sélectionnez
+                            sa source. Saisissez un nouveau nom pour un autre
+                            groupe.
                           </p>
                           <Field
                             id="calendar-file"
@@ -1200,28 +1314,46 @@ export default function Student() {
                             Vérifier avant d’importer
                           </CardTitle>
                           <CardDescription>
-                            {preview.events.length} événement(s) ·{" "}
+                            {newCourses} ajout(s) potentiel(s) · {shiftedCourses} déplacement(s) potentiel(s) ·{" "}
                             {
                               preview.events.filter(
                                 (item) => item.status === "cancelled",
                               ).length
                             }{" "}
-                            annulation(s) ·{" "}
-                            {
-                              preview.events.filter((item) =>
-                                workspace?.events.some(
-                                  (old) =>
-                                    old.source_key === source.trim() &&
-                                    calendarEventKey(old) ===
-                                      calendarEventKey(item),
-                                ),
-                              ).length
-                            }{" "}
-                            déjà présent(s) dans cette source · destination{" "}
-                            {key}
+                            annulation(s) explicite(s) · destination {key}
                           </CardDescription>
                         </CardHeader>
                         <CardContent className="space-y-4">
+                          {absentCourses.length > 0 && (
+                            <details className="rounded-lg bg-amber-500/10 p-3 text-sm">
+                              <summary>{absentCourses.length} cours enregistré(s) absent(s) de cette période du flux</summary>
+                              <p className="mt-2 text-muted-foreground">Ils restent dans votre planning. Seules les annulations explicites du calendrier sont appliquées.</p>
+                              <ul className="mt-2 list-inside list-disc">
+                                {absentCourses.slice(0, 5).map(([eventKey, item]) => <li key={eventKey}>{item.title}</li>)}
+                              </ul>
+                            </details>
+                          )}
+                          {otherMatches.length > 0 && (
+                            <div className="rounded-lg bg-amber-500/10 p-3 text-sm">
+                              <p>
+                                Ce calendrier contient aussi des cours présents
+                                dans d’autres sources.
+                              </p>
+                              <div className="mt-2 flex flex-wrap gap-2">
+                                {otherMatches.map((name) => (
+                                  <Button
+                                    key={name}
+                                    size="sm"
+                                    variant="outline"
+                                    disabled={busy}
+                                    onClick={() => setSource(name)}
+                                  >
+                                    Utiliser {name}
+                                  </Button>
+                                ))}
+                              </div>
+                            </div>
+                          )}
                           {preview.warnings.map((warning) => (
                             <p
                               key={warning}

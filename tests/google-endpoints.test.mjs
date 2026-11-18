@@ -7,6 +7,7 @@ import {
   decrypt,
   encrypt,
   GOOGLE_SCOPES,
+  legacyTaskFingerprint,
   randomSecret,
   sha256,
   taskMarker,
@@ -57,17 +58,20 @@ await db.exec(`
   create schema auth;
   create table auth.users(id uuid primary key,email text);
   insert into auth.users values ('${alice}','alice@deepflow.example'),('${bob}','bob@deepflow.example');
-  create table public.tasks(id uuid primary key default gen_random_uuid(),user_id uuid not null,title text not null,description text,due_date timestamptz,completed boolean not null default false,priority text,updated_at timestamptz default now());
+  create table public.tasks(id uuid primary key default gen_random_uuid(),user_id uuid not null,title text not null,description text,due_date timestamptz,completed boolean not null default false,priority text,updated_at timestamptz default now(),repeat_interval text,reminder_at timestamptz,check(due_date is not null or (repeat_interval is null and reminder_at is null)));
 `);
-await db.exec(
-  await readFile(
-    new URL(
-      "../supabase/migrations/20261103202446_google_connections.sql",
-      import.meta.url,
+for (const migration of [
+  "20261103202446_google_connections.sql",
+  "20261118094500_guard_google_task_import.sql",
+  "20261118191058_google_task_due_in_paris.sql",
+]) {
+  await db.exec(
+    await readFile(
+      new URL(`../supabase/migrations/${migration}`, import.meta.url),
+      "utf8",
     ),
-    "utf8",
-  ),
-);
+  );
+}
 const originalFetch = globalThis.fetch;
 let state;
 
@@ -98,6 +102,8 @@ async function reset() {
     authAnonymous: false,
     authExpired: false,
     failMap: false,
+    failImportFor: null,
+    beforeImport: null,
     providerError: null,
     revokeError: false,
     challenge: null,
@@ -146,6 +152,25 @@ async function reset() {
         }),
       },
       async rpc(name, args) {
+        if (name === "google_task_import_guarded") {
+          if (args.p_payload.remote_id === state.failImportFor) {
+            state.failImportFor = null;
+            return {
+              data: null,
+              error: new Error("Storage temporarily unavailable"),
+            };
+          }
+          try {
+            await state.beforeImport?.(args.p_payload);
+            const result = await db.query(
+              "select public.google_task_import_guarded($1,$2::jsonb) data",
+              [args.p_user_id, JSON.stringify(args.p_payload)],
+            );
+            return { data: result.rows[0].data, error: null };
+          } catch (error) {
+            return { data: null, error };
+          }
+        }
         assert.equal(name, "google_store");
         state.rpcCalls.push(args);
         if (state.failMap && args.p_action === "map_save") {
@@ -183,7 +208,7 @@ async function reset() {
           async range(start, end) {
             assert.ok(owner, "An explicit owner filter is required");
             const result = await db.query(
-              "select id,title,description,due_date,completed from public.tasks where user_id=$1 order by id limit $2 offset $3",
+              "select id,title,description,due_date,completed,repeat_interval,reminder_at from public.tasks where user_id=$1 order by id limit $2 offset $3",
               [owner, end - start + 1, start],
             );
             return {
@@ -512,7 +537,7 @@ test("missing/expired/anonymous sessions, forged origins and oversized chunked r
   );
   const stream = new ReadableStream({
     start(controller) {
-      controller.enqueue(new TextEncoder().encode("x".repeat(5000)));
+      controller.enqueue(new TextEncoder().encode("x".repeat(32 * 1024 + 1)));
       controller.close();
     },
   });
@@ -525,6 +550,33 @@ test("missing/expired/anonymous sessions, forged origins and oversized chunked r
   assert.equal((await api(oversized)).status, 413);
   assert.equal(state.providerCalls.length, 0);
   assert.equal(state.rpcCalls.length, 0);
+});
+
+test("Calendar accepts valid maximum-length multibyte event notes", async () => {
+  await reset();
+  await linked();
+  const event = {
+    summary: "会".repeat(200),
+    description: "会".repeat(2000),
+    location: "会".repeat(200),
+    start: { dateTime: "2026-11-04T12:00:00Z" },
+    end: { dateTime: "2026-11-04T13:00:00Z" },
+  };
+  const created = await apiCall("event_create", {
+    calendarId: "calendar-one",
+    requestId: "1234567890abcdef1234567890abcdef",
+    event,
+  });
+  assert.equal(created.response.status, 200);
+  assert.equal(created.data.event.description, event.description);
+  const edited = await apiCall("event_update", {
+    calendarId: "calendar-one",
+    eventId: created.data.event.id,
+    etag: created.data.event.etag,
+    event: { ...event, description: "é".repeat(2000) },
+  });
+  assert.equal(edited.response.status, 200);
+  assert.equal(edited.data.event.description, "é".repeat(2000));
 });
 
 test("real Calendar/Tasks resources are returned with event pagination parameters and safe external links", async () => {
@@ -783,6 +835,183 @@ test("interrupted mapping writes recover remote creates by marker without duplic
     (await db.query("select count(*)::int n from google_private.task_mappings"))
       .rows[0].n,
     1,
+  );
+});
+
+test("conflicts, assigned tasks and invalid dates are reported while compatible tasks continue", async () => {
+  await reset();
+  await linked();
+  for (const id of ["conflicted", "assigned", "safe", "scheduled"]) {
+    state.remote.set(id, {
+      id,
+      title: id,
+      updated: "v1",
+      due: "2026-11-04T00:00:00Z",
+    });
+  }
+  state.remote.get("assigned").assignmentInfo = { surfaceType: "DOCUMENT" };
+  assert.equal(
+    (await apiCall("pull", { listId: "list-one" })).data.transferred,
+    4,
+  );
+
+  await db.query(
+    "update public.tasks set title=title||' local' where title in ('conflicted','assigned')",
+  );
+  await db.query(
+    "update public.tasks set due_date='2026-11-04T17:00:00Z' where title='safe'",
+  );
+  await db.query(
+    "update public.tasks set reminder_at='2026-11-03T09:00:00Z' where title='scheduled'",
+  );
+  state.remote.get("scheduled").due = null;
+  state.remote.get("scheduled").updated = "v2";
+  state.remote.get("conflicted").title = "Version Google";
+  state.remote.get("conflicted").updated = "v2";
+  state.remote.get("safe").notes = "Google edit";
+  state.remote.get("safe").updated = "v2";
+  state.remote.set("invalid", {
+    id: "invalid",
+    title: "Date incorrecte",
+    due: "2026-02-30",
+  });
+  state.remote.set("deleted", { id: "deleted", deleted: true });
+
+  const pull = await apiCall("pull", { listId: "list-one" });
+  assert.equal(pull.response.status, 200);
+  assert.equal(pull.data.transferred, 1);
+  assert.equal(pull.data.skippedDeleted, 1);
+  assert.deepEqual(pull.data.skipped, { conflict: 1, invalid: 2, assigned: 0 });
+  assert.ok(
+    pull.data.examples.some((example) => example.title === "Version Google"),
+  );
+  const snapshot = (
+    await db.query(
+      "select description,due_date from public.tasks where title='safe'",
+    )
+  ).rows[0];
+  assert.equal(snapshot.description, "Google edit");
+  assert.equal(snapshot.due_date.toISOString(), "2026-11-04T17:00:00.000Z");
+  assert.equal(
+    (
+      await db.query(
+        "select title from public.tasks where title='conflicted local'",
+      )
+    ).rows.length,
+    1,
+  );
+  assert.equal(state.remote.get("conflicted").title, "Version Google");
+
+  const push = await apiCall("push", { listId: "list-one" });
+  assert.equal(push.response.status, 200);
+  assert.deepEqual(push.data.skipped, { conflict: 1, invalid: 0, assigned: 1 });
+  assert.equal(state.patches, 0);
+});
+
+test("a stale local snapshot is skipped atomically, even when only the due time changed", async () => {
+  await reset();
+  await linked();
+  state.remote.set("stale", {
+    id: "stale",
+    title: "Original",
+    due: "2026-11-04",
+    updated: "v1",
+  });
+  assert.equal(
+    (await apiCall("pull", { listId: "list-one" })).data.transferred,
+    1,
+  );
+  state.remote.get("stale").title = "New Google title";
+  state.remote.get("stale").updated = "v2";
+  state.beforeImport = () =>
+    db.exec("update public.tasks set due_date='2026-11-04T17:00:00Z'");
+  const pull = await apiCall("pull", { listId: "list-one" });
+  assert.equal(pull.response.status, 200);
+  assert.equal(pull.data.transferred, 0);
+  assert.equal(pull.data.skipped.conflict, 1);
+  assert.equal(
+    (await db.query("select title from public.tasks")).rows[0].title,
+    "Original",
+  );
+  assert.equal(
+    (await db.query("select remote_updated from google_private.task_mappings"))
+      .rows[0].remote_updated,
+    "v1",
+  );
+});
+
+test("Paris deadlines retain their local time when the Google mapping predates Paris dates", async () => {
+  await reset();
+  await linked();
+  const due = "2026-11-03T23:30:00.000Z";
+  const task = (
+    await db.query(
+      "insert into public.tasks(user_id,title,due_date) values($1,'Paris deadline',$2) returning id,title,description,completed",
+      [alice, due],
+    )
+  ).rows[0];
+  state.remote.set("legacy", {
+    id: "legacy",
+    title: task.title,
+    due: "2026-11-03T00:00:00.000Z",
+    updated: "v1",
+  });
+  await rpc("map_save", alice, {
+    subject: "google-alice",
+    list_id: "list-one",
+    remote_id: "legacy",
+    remote_updated: "v1",
+    local_id: task.id,
+    fingerprint: await legacyTaskFingerprint({ ...task, due_date: due }),
+  });
+
+  state.remote.get("legacy").notes = "Edited in Google";
+  state.remote.get("legacy").updated = "v2";
+  const firstPull = await apiCall("pull", { listId: "list-one" });
+  assert.equal(firstPull.data.transferred, 1);
+  assert.equal(firstPull.data.skipped.conflict, 0);
+  let imported = (
+    await db.query("select due_date,description from public.tasks")
+  ).rows[0];
+  assert.equal(imported.due_date.toISOString(), due);
+  assert.equal(imported.description, "Edited in Google");
+
+  assert.equal(
+    (await apiCall("push", { listId: "list-one" })).data.transferred,
+    1,
+  );
+  assert.equal(state.remote.get("legacy").due, "2026-11-04T00:00:00.000Z");
+  assert.equal(state.posts, 0);
+
+  state.remote.get("legacy").title = "Edited again";
+  state.remote.get("legacy").updated = "v3";
+  assert.equal(
+    (await apiCall("pull", { listId: "list-one" })).data.transferred,
+    1,
+  );
+  imported = (await db.query("select due_date,title from public.tasks"))
+    .rows[0];
+  assert.equal(imported.due_date.toISOString(), due);
+  assert.equal(imported.title, "Edited again");
+});
+
+test("a partial import reports committed progress and resumes without duplicating tasks", async () => {
+  await reset();
+  await linked();
+  for (const id of ["first", "second", "third"])
+    state.remote.set(id, { id, title: id, updated: "v1" });
+  state.failImportFor = "second";
+  const partial = await apiCall("pull", { listId: "list-one" });
+  assert.equal(partial.response.status, 200);
+  assert.equal(partial.data.transferred, 1);
+  assert.equal(partial.data.remaining, 2);
+  assert.equal(partial.data.interruption.code, "storage_error");
+  const retry = await apiCall("pull", { listId: "list-one" });
+  assert.equal(retry.data.transferred, 2);
+  assert.equal(retry.data.remaining, 0);
+  assert.equal(
+    (await db.query("select count(*)::int n from public.tasks")).rows[0].n,
+    3,
   );
 });
 

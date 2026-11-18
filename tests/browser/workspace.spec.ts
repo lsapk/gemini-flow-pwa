@@ -18,6 +18,7 @@ test.beforeEach(async ({ page }) => {
 });
 async function backend(page: Page, { missingGoogle = false } = {}) {
   const tasks: Record<string, unknown>[] = [];
+  const journalEntries = new Map<string, Record<string, unknown>>();
   let credits = 5;
   await page.route("http://127.0.0.1:54321/**", async (route) => {
     const request = route.request(),
@@ -88,6 +89,14 @@ async function backend(page: Page, { missingGoogle = false } = {}) {
       return reply({
         response: "Décomposez votre projet en trois étapes concrètes.",
       });
+    }
+    if (path.endsWith("/journal_entries")) {
+      if (request.method() === "POST") {
+        const entry = request.postDataJSON();
+        journalEntries.set(entry.id, { ...entry, created_at: new Date().toISOString() });
+        return reply({ id: entry.id }, 201);
+      }
+      return reply([...journalEntries.values()]);
     }
     if (path.endsWith("/tasks")) {
       if (request.method() === "POST") {
@@ -390,4 +399,120 @@ test("explicit AI request spends one displayed credit, no automatic calls", asyn
     page.getByRole("link", { name: "4 crédits disponibles" }),
   ).toBeVisible();
   expect(calls).toBe(1);
+});
+
+async function openPersonalPage(page: Page, name: string, mobile: boolean) {
+  if (mobile) {
+    await page.getByRole("button", { name: "Plus", exact: true }).click();
+    await page.getByRole("dialog", { name: "Tout Deepflow" }).getByRole("link", { name, exact: true }).click();
+  } else {
+    await page.getByRole("navigation", { name: "Navigation principale" }).getByRole("link", { name, exact: true }).click();
+  }
+}
+
+async function openDashboard(page: Page, mobile: boolean) {
+  if (mobile) {
+    await page.getByRole("link", { name: "Vue d’ensemble Deepflow" }).click();
+  } else {
+    await page.getByRole("navigation", { name: "Navigation principale" }).getByRole("link", { name: "Vue d’ensemble" }).click();
+  }
+}
+
+test("journal and reflection drafts survive route changes offline and the entry can be saved after reconnecting", async ({ page }, info) => {
+  const mobile = info.project.name === "mobile";
+  await backend(page);
+  await login(page);
+  await openPersonalPage(page, "Journal", mobile);
+  await page.getByRole("button", { name: "Écrire une nouvelle entrée" }).click();
+  const entry = page.getByPlaceholder("Cher journal...");
+  await entry.fill("Un brouillon conservé dans cet onglet.");
+  await page.getByRole("button", { name: "Réflexion", exact: true }).click();
+  const reflection = page.getByPlaceholder("Explorez cette question sans filtre...");
+  await reflection.fill("Ma réponse à cette question.");
+  const question = await page.getByRole("heading", { level: 2 }).innerText();
+  await openDashboard(page, mobile);
+  await expect(page).toHaveURL(/\/dashboard$/);
+
+  await page.context().setOffline(true);
+  await openPersonalPage(page, "Journal", mobile);
+  await expect(reflection).toHaveValue("Ma réponse à cette question.");
+  await expect(page.getByRole("heading", { name: question })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Enregistrer", exact: true })).toBeDisabled();
+  await page.getByRole("button", { name: "Journal", exact: true }).click();
+  await expect(entry).toHaveValue("Un brouillon conservé dans cet onglet.");
+  await entry.fill("Mise à jour écrite hors ligne.");
+
+  await page.context().setOffline(false);
+  await page.getByRole("button", { name: "Enregistrer", exact: true }).click();
+  await expect(page.getByText("Mise à jour écrite hors ligne.", { exact: true })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Écrire une nouvelle entrée" })).toBeVisible();
+  await page.getByRole("button", { name: "Réflexion", exact: true }).click();
+  await expect(reflection).toHaveValue("Ma réponse à cette question.");
+});
+
+test("a focus session finishes on another route and saves once after reconnecting", async ({ page }, info) => {
+  const mobile = info.project.name === "mobile";
+  await backend(page);
+  await login(page);
+  await openPersonalPage(page, "Concentration", mobile);
+  await page.clock.install();
+  await page.getByLabel("Sur quoi allez-vous avancer ?").fill("Réviser une leçon");
+  await page.getByRole("button", { name: "15 min", exact: true }).click();
+  await page.getByRole("button", { name: "Commencer ma session" }).click();
+  await expect(page.getByRole("timer")).toContainText("15:00");
+  await openDashboard(page, mobile);
+  await expect(page.getByRole("link", { name: /Minuteur en cours/ })).toBeVisible();
+  let writes = 0;
+  page.on("request", (request) => {
+    if (request.method() === "POST" && request.url().includes("/rest/v1/focus_sessions")) writes++;
+  });
+  await page.context().setOffline(true);
+  await page.clock.fastForward(15 * 60 * 1_000);
+  await expect(page.getByRole("link", { name: /Enregistrement en attente/ })).toBeVisible();
+  expect(writes).toBe(0);
+
+  const saved = page.waitForRequest((request) => request.method() === "POST" && request.url().includes("/rest/v1/focus_sessions"));
+  await page.context().setOffline(false);
+  expect((await saved).postDataJSON()).toMatchObject({ user_id: id, title: "Réviser une leçon", duration: 15 });
+  await expect(page.getByRole("link", { name: /Enregistrement en attente|Session terminée/ })).toHaveCount(0);
+  expect(writes).toBe(1);
+});
+
+test("AI history respects context consent and a local copy restores without sharing enabled", async ({ page }) => {
+  await backend(page);
+  await login(page);
+  await page.goto("/ai-assistant");
+  await expect(page.getByRole("link", { name: "5 crédits disponibles" })).toBeVisible();
+  const personalize = page.getByLabel(/Inclure mes tâches/);
+  const journal = page.getByLabel(/Envoyer aussi mon journal/);
+  const history = page.getByLabel(/Envoyer aussi les messages précédents/);
+  const send = async (message: string) => {
+    await page.getByLabel("Votre message à l’assistant").fill(message);
+    const response = page.waitForResponse((result) => result.request().method() === "POST" && result.url().includes("/functions/v1/gemini-chat"));
+    await page.getByRole("button", { name: "Envoyer le message" }).click();
+    const request = (await response).request();
+    await expect(page.getByLabel("Votre message à l’assistant")).toBeEnabled();
+    return request.postDataJSON().context;
+  };
+  await expect(history).not.toBeChecked();
+  await personalize.check();
+  await journal.check();
+  expect(await send("Une réponse avec mon journal")).toMatchObject({ include_journal: true });
+  await personalize.uncheck();
+  await history.check();
+  expect(await send("Une nouvelle question ordinaire")).not.toHaveProperty("recent_messages");
+  const followUp = await send("Je veux des exemples");
+  expect(followUp.recent_messages).toHaveLength(2);
+  expect(followUp.recent_messages[0]).toEqual({ role: "user", content: "Une nouvelle question ordinaire" });
+
+  await page.getByRole("button", { name: "Enregistrer dans ce navigateur" }).click();
+  await page.reload();
+  await expect(page.getByText("Une nouvelle question ordinaire", { exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: "Restaurer la copie" }).click();
+  await expect(page.getByText("Une nouvelle question ordinaire", { exact: true })).toBeVisible();
+  await expect(history).not.toBeChecked();
+  await expect(personalize).not.toBeChecked();
+  await expect(journal).not.toBeChecked();
+  expect(await send("Un nouveau message")).not.toHaveProperty("recent_messages");
 });
