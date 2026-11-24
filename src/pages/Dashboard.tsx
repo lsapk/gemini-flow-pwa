@@ -148,6 +148,16 @@ export function DashboardView({
         </Button>
       </div>
       <OverviewShortcuts />
+      {!preview && (
+        <section className="panel space-y-3 p-5">
+          <h2 className="text-sm font-semibold">Briefing et bilans</h2>
+          <div className="flex flex-wrap gap-2">
+            <Button asChild variant="outline"><Link to="/ai-assistant?briefing=daily">Préparer ma journée</Link></Button>
+            <Button asChild variant="outline"><Link to="/ai-assistant?briefing=monthly">Faire mon bilan du mois</Link></Button>
+            <Button asChild variant="outline"><Link to="/ai-assistant?briefing=habits">Analyser mes habitudes</Link></Button>
+          </div>
+        </section>
+      )}
       <section
         aria-label="Vos indicateurs"
         className="grid grid-cols-2 gap-3 lg:grid-cols-4"

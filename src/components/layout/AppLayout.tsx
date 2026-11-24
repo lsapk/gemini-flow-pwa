@@ -13,6 +13,7 @@ const titles: Record<string, string> = {
   "/dashboard": "Vue d’ensemble",
   "/preview": "Vue d’ensemble",
   "/student": "Espace étudiant",
+  "/student/archives": "Archives étudiantes",
   "/connections": "Connexions",
   "/tasks": "Mes tâches",
   "/credits": "Crédits IA",

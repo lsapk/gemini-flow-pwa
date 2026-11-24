@@ -14,10 +14,12 @@ import {
   Link2,
   Plus,
   Settings2,
+  ShieldCheck,
   Sparkles,
   Target,
   Timer,
 } from "lucide-react";
+import { useAuth } from "@/hooks/useAuth";
 import {
   Sheet,
   SheetClose,
@@ -49,6 +51,7 @@ const createLinks = [
 
 export default function MobileDock() {
   const { pathname } = useLocation();
+  const { isAdmin } = useAuth();
   const preview = pathname === "/preview";
   const home = preview ? "/preview" : "/dashboard";
   const activeSlot =
@@ -125,7 +128,7 @@ export default function MobileDock() {
             Retrouvez vos autres espaces.
           </SheetDescription>
           <div className="grid grid-cols-2 gap-2">
-            {moreLinks.map(([Icon, label, path]) => (
+            {[...moreLinks, ...(isAdmin && !preview ? [[ShieldCheck, "Administration", "/admin"] as const] : [])].map(([Icon, label, path]) => (
               <SheetClose asChild key={path}>
                 <NavLink className="sheet-link" to={path}>
                   <Icon size={18} aria-hidden="true" />

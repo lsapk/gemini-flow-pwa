@@ -475,6 +475,8 @@ export default function Student() {
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
+            {user && <Button asChild variant="outline"><Link to="/student/archives">Archives étudiantes</Link></Button>}
+            {user && <Button asChild variant="outline"><Link to="/ai-assistant?briefing=study">Préparer mes révisions avec l’IA</Link></Button>}
             <Button
               variant="outline"
               onClick={() => void exportStudentData()}

@@ -15,7 +15,9 @@ import {
   Activity,
   ChevronDown,
   Coins,
+  ShieldCheck,
 } from "lucide-react";
+import { useAuth } from "@/hooks/useAuth";
 import { cn } from "@/lib/utils";
 
 interface SidebarProps {
@@ -58,6 +60,7 @@ export function Brand({ small = false }: { small?: boolean }) {
 export default function Sidebar({ className, onItemClick }: SidebarProps) {
   const [expanded, setExpanded] = useState(false);
   const location = useLocation();
+  const { isAdmin } = useAuth();
   const renderLink = (item: (typeof primary)[number]) => (
     <NavLink
       key={item.path}
@@ -123,6 +126,8 @@ export default function Sidebar({ className, onItemClick }: SidebarProps) {
             path: "/connections",
           })}
           {renderLink({ icon: Coins, label: "Crédits IA", path: "/credits" })}
+          {isAdmin && location.pathname !== "/preview" &&
+            renderLink({ icon: ShieldCheck, label: "Administration", path: "/admin" })}
         </nav>
       </div>
       <div className="sidebar-message m-4 rounded-2xl border border-primary/10 bg-primary/[0.04] p-4">

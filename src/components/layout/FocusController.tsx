@@ -164,6 +164,7 @@ export function FocusProvider({
         else accept(storedAfterSave);
         if (duration > 0) {
           void client.invalidateQueries({ queryKey: ["focus-stats", userId] });
+          void client.invalidateQueries({ queryKey: ["focus-history", userId] });
           void client.invalidateQueries({ queryKey: ["overview", userId] });
           void client.invalidateQueries({ queryKey: ["analytics", userId] });
           toast.success("Session enregistrée. Prenez un moment pour souffler.");

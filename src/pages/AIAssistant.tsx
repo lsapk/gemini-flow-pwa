@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, type FormEvent } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowUp, Sparkles, Trash2 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
@@ -22,12 +22,19 @@ const starters = [
   "Comment organiser mes révisions cette semaine ?",
   "Comment avancer quand je manque de motivation ?",
 ];
+const briefingPrompts = {
+  daily: "Aide-moi à préparer ma journée. Propose trois priorités et un premier créneau réaliste. Si je n’ai pas partagé mes tâches ou mes échéances, demande-moi les informations nécessaires.",
+  monthly: "Préparons un bilan des 30 derniers jours. Distingue les faits datés fournis de mes impressions et propose un seul ajustement pour le mois prochain. Pose des questions si les données sont incomplètes.",
+  habits: "Aide-moi à repérer les liens possibles entre mes habitudes, mes tâches et ma concentration. Ne suppose aucune causalité à partir de données incomplètes et propose une expérience simple.",
+  study: "Aide-moi à bâtir un plan de révision. Commence par me demander les matières, les échéances et le temps dont je dispose.",
+};
 export default function AIAssistant() {
   const { user } = useAuth();
   return user ? <AssistantWorkspace key={user.id} userId={user.id} /> : null;
 }
 
 function AssistantWorkspace({ userId }: { userId: string }) {
+  const [params] = useSearchParams();
   const online = useOnline();
   const key = aiConversationKey(userId);
   const [hasSnapshot, setHasSnapshot] = useState(() => {
@@ -39,7 +46,12 @@ function AssistantWorkspace({ userId }: { userId: string }) {
   });
   const [storageFeedback, setStorageFeedback] = useState("");
   const [messages, setMessages] = useState<AssistantMessage[]>([]),
-    [input, setInput] = useState(""),
+    [input, setInput] = useState(() => {
+      const briefing = params.get("briefing");
+      return briefing && Object.prototype.hasOwnProperty.call(briefingPrompts, briefing)
+        ? briefingPrompts[briefing as keyof typeof briefingPrompts]
+        : "";
+    }),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
     [includeJournal, setIncludeJournal] = useState(false),

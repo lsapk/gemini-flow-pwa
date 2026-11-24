@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useSearchParams } from "react-router-dom";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -192,7 +193,18 @@ function JournalWorkspace({ userId }: { userId: string }) {
       return null;
     }
   });
-  const [activeTab, setActiveTab] = useState<JournalDrafts["activeTab"]>(restored?.activeTab ?? "journal");
+  const [params, setParams] = useSearchParams();
+  const [rememberedTab, setRememberedTab] = useState<JournalDrafts["activeTab"]>(restored?.activeTab ?? "journal");
+  const requestedTab = params.get("tab");
+  const activeTab = requestedTab === "journal" || requestedTab === "reflection" ? requestedTab : rememberedTab;
+  function setActiveTab(tab: JournalDrafts["activeTab"]) {
+    setRememberedTab(tab);
+    if (params.has("tab")) {
+      const next = new URLSearchParams(params);
+      next.set("tab", tab);
+      setParams(next, { replace: true });
+    }
+  }
   const [draft, setDraft] = useState<JournalDraft | null>(restored?.entry ?? null);
   const [reflection, setReflection] = useState(restored?.reflection ?? newReflection);
   const [canStoreDraft, setCanStoreDraft] = useState(true);

@@ -3,12 +3,19 @@ import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
+import { useReminderPreferences } from "@/hooks/useReminderPreferences";
+import { useFocusController } from "./FocusController";
 
 export default function TaskReminders({ userId }: { userId: string }) {
   const navigate = useNavigate();
+  const preferences = useReminderPreferences(userId);
+  const focus = useFocusController();
+  const canRemind = preferences.data?.notifications_enabled === true &&
+    !(preferences.data.focus_mode && focus?.session?.deadline);
   const shown = useRef(new Set<string>());
   const { data } = useQuery({
     queryKey: ["due-reminders", userId],
+    enabled: canRemind,
     retry: false,
     refetchInterval: 60_000,
     queryFn: async () => {
@@ -27,6 +34,7 @@ export default function TaskReminders({ userId }: { userId: string }) {
     },
   });
   useEffect(() => {
+    if (!canRemind) return;
     for (const task of data ?? []) {
       const id = `${task.id}:${task.reminder_at}`;
       if (shown.current.has(id)) continue;
@@ -37,6 +45,6 @@ export default function TaskReminders({ userId }: { userId: string }) {
         action: { label: "Voir les tâches", onClick: () => navigate("/tasks?status=pending") },
       });
     }
-  }, [data, navigate]);
+  }, [canRemind, data, navigate]);
   return null;
 }

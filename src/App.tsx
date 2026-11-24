@@ -49,6 +49,7 @@ const AIAssistant = lazy(() => import("@/pages/AIAssistant"));
 const Settings = lazy(() => import("@/pages/Settings"));
 const Profile = lazy(() => import("@/pages/Profile"));
 const Student = lazy(() => import("@/pages/Student"));
+const StudentHistory = lazy(() => import("@/pages/StudentHistory"));
 const Connections = lazy(() => import("@/pages/Connections"));
 const Credits = lazy(() => import("@/pages/Credits"));
 const UpdatePassword = lazy(() => import("@/pages/UpdatePassword"));
@@ -95,6 +96,14 @@ function ProtectedLayout() {
 
 function PaymentReturn({ result }: { result: "success" | "cancelled" }) {
   return <Navigate to={`/settings?payment=${result}#subscription`} replace />;
+}
+
+function RedirectWithLocation({ pathname, tab }: { pathname: string; tab?: string }) {
+  const { search, hash } = useLocation();
+  if (!tab) return <Navigate to={{ pathname, search, hash }} replace />;
+  const params = new URLSearchParams(search);
+  if (!params.has("tab")) params.set("tab", tab);
+  return <Navigate to={{ pathname, search: `?${params}`, hash }} replace />;
 }
 
 function LegacyFeature({ target, feature }: { target: string; feature: string }) {
@@ -163,6 +172,7 @@ export default function App() {
                   <Suspense fallback={<Loading />}>
                     <Routes>
                       <Route path="/" element={<Index />} />
+                      <Route path="/index" element={<RedirectWithLocation pathname="/" />} />
                       <Route path="/login" element={<Login />} />
                       <Route path="/register" element={<Register />} />
                       <Route path="/forgot-password" element={<Login />} />
@@ -191,8 +201,9 @@ export default function App() {
                         <Route path="/calendar" element={<Calendar />} />
                         <Route
                           path="/studies"
-                          element={<Navigate to="/student" replace />}
+                          element={<RedirectWithLocation pathname="/student" />}
                         />
+                        <Route path="/etudes" element={<RedirectWithLocation pathname="/student" />} />
                         <Route
                           path="/autopilot"
                           element={<LegacyFeature target="/ai-assistant" feature="Autopilot" />}
@@ -206,6 +217,7 @@ export default function App() {
                         <Route path="/support" element={<Support />} />
                         <Route path="/tasks" element={<Tasks />} />
                         <Route path="/student" element={<Student />} />
+                        <Route path="/student/archives" element={<StudentHistory />} />
                         <Route path="/connections" element={<Connections />} />
                         <Route path="/credits" element={<Credits />} />
                         <Route path="/habits" element={<Habits />} />
@@ -214,7 +226,7 @@ export default function App() {
                         <Route path="/journal" element={<Journal />} />
                         <Route
                           path="/reflection"
-                          element={<Navigate to="/journal" replace />}
+                          element={<RedirectWithLocation pathname="/journal" tab="reflection" />}
                         />
                         <Route path="/analysis" element={<Analysis />} />
                         <Route path="/ai-assistant" element={<AIAssistant />} />

@@ -12,6 +12,7 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
+import { useReminderPreferences } from "@/hooks/useReminderPreferences";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -28,7 +29,7 @@ import { studentService } from "@/services/student-service";
 import { accountBackupLimit, accountTables, previewAccountBackup } from "@/lib/account-backup";
 import { toast } from "sonner";
 export default function Settings() {
-  const { user, signOut, resetPassword } = useAuth();
+  const { user, isAdmin, signOut, resetPassword } = useAuth();
   const { theme, setTheme } = useTheme();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -37,6 +38,23 @@ export default function Settings() {
   const [busy, setBusy] = useState(false),
     [notice, setNotice] = useState("");
   const [restorePreview, setRestorePreview] = useState<ReturnType<typeof previewAccountBackup> | null>(null);
+  const reminders = useReminderPreferences(user?.id);
+  async function saveReminderPreference(key: "notifications_enabled" | "focus_mode", enabled: boolean) {
+    if (!user || !reminders.data || busy) return;
+    setBusy(true);
+    try {
+      const change = key === "focus_mode" ? { focus_mode: enabled } : { notifications_enabled: enabled };
+      const { error } = await supabase.from("user_settings")
+        .upsert({ id: user.id, ...change }, { onConflict: "id" });
+      if (error) throw error;
+      queryClient.setQueryData(["reminder-preferences", user.id], { ...reminders.data, ...change });
+      toast.success("Préférence enregistrée.");
+    } catch {
+      toast.error("Impossible d’enregistrer la préférence de rappel.");
+    } finally {
+      setBusy(false);
+    }
+  }
   const soundSetting = useQuery({
     queryKey: ["sound-setting", user?.id],
     enabled: Boolean(user),
@@ -261,6 +279,11 @@ export default function Settings() {
         <h1 className="page-title">
           Paramètres<span className="text-primary">.</span>
         </h1>
+        {isAdmin && (
+          <Button asChild variant="outline" className="mt-4 gap-2">
+            <Link to="/admin"><ShieldCheck size={16} aria-hidden="true" />Administration</Link>
+          </Button>
+        )}
       </div>
       <section className="panel p-6">
         <h2 className="mb-5 text-base font-semibold">Votre profil</h2>
@@ -338,6 +361,25 @@ export default function Settings() {
             </Button>
           ))}
         </div>
+      </section>
+      <section className="panel space-y-3 p-6">
+        <h2 className="text-base font-semibold">Rappels et concentration</h2>
+        {reminders.isError ? (
+          <Button variant="outline" onClick={() => void reminders.refetch()}>Réessayer de charger les préférences</Button>
+        ) : (
+          <>
+            <label className="flex items-center gap-3 text-sm">
+              <input type="checkbox" disabled={busy || !reminders.data} checked={reminders.data?.notifications_enabled === true}
+                onChange={(event) => void saveReminderPreference("notifications_enabled", event.target.checked)} />
+              Afficher les rappels de tâches dans Deepflow
+            </label>
+            <label className="flex items-center gap-3 text-sm">
+              <input type="checkbox" disabled={busy || !reminders.data?.notifications_enabled} checked={reminders.data?.focus_mode === true}
+                onChange={(event) => void saveReminderPreference("focus_mode", event.target.checked)} />
+              Reporter les rappels pendant le minuteur Focus
+            </label>
+          </>
+        )}
       </section>
       <section className="panel p-6">
         <h2 className="text-base font-semibold">Effets sonores</h2>

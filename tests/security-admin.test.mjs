@@ -27,14 +27,14 @@ globalThis.Deno = {
 };
 await import("../supabase/functions/verify-admin/index.ts");
 
-const request = (role, offset = 0) =>
+const request = (role, offset = 0, action = "directory") =>
   new Request("https://db.example/verify-admin", {
     method: "POST",
     headers: {
       Authorization: "Bearer " + role,
       "Content-Type": "application/json",
     },
-    body: JSON.stringify({ action: "directory", offset, user_id: "ignored" }),
+    body: JSON.stringify({ action, offset, user_id: "ignored" }),
   });
 
 test("administrator directory rejects unverified roles before using the service key", async () => {
@@ -50,11 +50,11 @@ test("administrator directory rejects unverified roles before using the service 
       from: () => query,
     };
   };
-  const response = await handler(request("viewer"));
-  assert.equal(response.status, 403);
-  assert.deepEqual(await response.json(), {
-    error: "Administrator access required",
-  });
+  for (const action of ["directory", "history", "announcements"]) {
+    const response = await handler(request("viewer", 0, action));
+    assert.equal(response.status, 403);
+    assert.deepEqual(await response.json(), { error: "Administrator access required" });
+  }
 });
 
 test("directory returns only approved account metadata after role verification", async () => {
@@ -100,4 +100,41 @@ test("directory returns only approved account metadata after role verification",
   assert.deepEqual(await response.json(), {
     profiles: [{ ...publicFields, admin: false, restricted: true }],
   });
+});
+
+test("admin history and announcements only read the latest approved fields", async () => {
+  const tables = {
+    admin_actions_log: "id,action,admin_email,target_user_email,created_at",
+    admin_announcements: "id,title,content,is_active,created_at",
+  };
+  const selected = [];
+  globalThis.__supabaseMock = (_url, key) => ({
+    auth: { getUser: async () => ({ data: { user: { id: "verified-admin" } } }) },
+    from: (table) => {
+      const query = {
+        select: (fields) => {
+          if (key === "service") {
+            assert.equal(fields, tables[table]);
+            selected.push(table);
+          }
+          return query;
+        },
+        eq: () => query,
+        order: () => query,
+        maybeSingle: async () => ({ data: { role: "admin" }, error: null }),
+        limit: async (count) => {
+          assert.equal(count, 100);
+          return { data: [], error: null };
+        },
+      };
+      return query;
+    },
+  });
+  const history = await handler(request("verified-admin", 0, "history"));
+  assert.equal(history.status, 200);
+  assert.deepEqual(await history.json(), { entries: [] });
+  const announcements = await handler(request("verified-admin", 0, "announcements"));
+  assert.equal(announcements.status, 200);
+  assert.deepEqual(await announcements.json(), { announcements: [] });
+  assert.deepEqual(selected, ["admin_actions_log", "admin_announcements"]);
 });

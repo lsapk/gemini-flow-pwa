@@ -16,9 +16,11 @@ test.beforeEach(async ({ page }) => {
     console.error(`Browser error: ${error.message}`),
   );
 });
-async function backend(page: Page, { missingGoogle = false } = {}) {
+async function backend(page: Page, { missingGoogle = false, admin = false, archives = false } = {}) {
   const tasks: Record<string, unknown>[] = [];
   const journalEntries = new Map<string, Record<string, unknown>>();
+  const focusSessions = new Map<string, Record<string, unknown>>();
+  let preferences = { notifications_enabled: true, focus_mode: false, sound_enabled: false };
   let credits = 5;
   await page.route("http://127.0.0.1:54321/**", async (route) => {
     const request = route.request(),
@@ -58,6 +60,14 @@ async function backend(page: Page, { missingGoogle = false } = {}) {
     }
     if (path === "/auth/v1/user") return reply(user);
     if (path === "/auth/v1/logout") return reply({});
+    if (path.endsWith("/user_roles")) return reply(admin ? [{ role: "admin" }] : []);
+    if (path.endsWith("/user_settings")) {
+      if (request.method() === "POST") {
+        preferences = { ...preferences, ...request.postDataJSON() };
+        return reply(null, 201);
+      }
+      return reply([preferences]);
+    }
     if (path.endsWith("/rpc/get_ai_usage"))
       return reply({
         tier: "free",
@@ -76,12 +86,14 @@ async function backend(page: Page, { missingGoogle = false } = {}) {
         : reply({ configured: false, connected: false });
     if (path.endsWith("/functions/v1/check-subscription"))
       return reply({ subscribed: false, subscription_tier: "free" });
-    if (path.endsWith("/functions/v1/verify-admin"))
-      return reply(
-        request.postDataJSON()?.action === "directory"
-          ? { profiles: [] }
-          : { isAdmin: true },
-      );
+    if (path.endsWith("/functions/v1/verify-admin")) {
+      const action = request.postDataJSON()?.action;
+      if (action && !admin) return reply({}, 403);
+      if (action === "directory") return reply({ profiles: [] });
+      if (action === "history") return reply({ entries: [{ id, action: "restriction_levée", admin_email: user.email, created_at: user.created_at }] });
+      if (action === "announcements") return reply({ announcements: [] });
+      return reply({ isAdmin: admin });
+    }
     if (path.endsWith("/functions/v1/ical-proxy"))
       return reply({ error: "Feed host unavailable" }, 503);
     if (/\/functions\/v1\/gemini-chat/.test(path)) {
@@ -98,6 +110,16 @@ async function backend(page: Page, { missingGoogle = false } = {}) {
       }
       return reply([...journalEntries.values()]);
     }
+    if (path.endsWith("/focus_sessions")) {
+      if (request.method() === "POST") {
+        const entry = request.postDataJSON();
+        focusSessions.set(entry.id, entry);
+        return reply(null, 201);
+      }
+      return reply([...focusSessions.values()]);
+    }
+    if (path.endsWith("/assignments") && archives)
+      return reply([{ id, title: "Projet de mécanique archivé", subject_id: null, due_date: "2026-09-23" }]);
     if (path.endsWith("/tasks")) {
       if (request.method() === "POST") {
         const body = request.postDataJSON();
@@ -287,7 +309,7 @@ test("all primary screens stay inside the viewport with the new materials", asyn
   await page.emulateMedia({ reducedMotion: "reduce" });
   if (info.project.name === "mobile")
     await page.setViewportSize({ width: 320, height: 720 });
-  await backend(page);
+  await backend(page, { admin: true });
 
   async function visit(path: string) {
     await test.step(path, async () => {
@@ -417,6 +439,88 @@ async function openDashboard(page: Page, mobile: boolean) {
     await page.getByRole("navigation", { name: "Navigation principale" }).getByRole("link", { name: "Vue d’ensemble" }).click();
   }
 }
+
+test("administration is reachable from both menus and loads the action history", async ({ page }, info) => {
+  await backend(page, { admin: true });
+  await login(page);
+  if (info.project.name === "mobile") {
+    await page.getByRole("button", { name: "Plus", exact: true }).click();
+    await page.getByRole("dialog", { name: "Tout Deepflow" }).getByRole("link", { name: "Administration" }).click();
+  } else {
+    await page.getByRole("navigation", { name: "Services" }).getByRole("link", { name: "Administration" }).click();
+  }
+  await expect(page).toHaveURL(/\/admin$/);
+  await expect(page.getByRole("heading", { name: "Utilisateurs", exact: true })).toBeVisible();
+  await page.getByRole("tab", { name: "Historique" }).click();
+  await expect(page.getByText("restriction levée", { exact: true })).toBeVisible();
+  await page.getByRole("tab", { name: "Annonces" }).click();
+  await expect(page.getByRole("heading", { name: "Annonces enregistrées" })).toBeVisible();
+});
+
+test("a non-admin account cannot enter the admin space", async ({ page }) => {
+  await backend(page);
+  await login(page);
+  await page.goto("/admin");
+  await expect(page.getByRole("heading", { name: "Accès réservé à l’administration" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Administration", exact: true })).toHaveCount(0);
+});
+
+test("legacy study and reflection links work and older assignments can be read", async ({ page }) => {
+  await backend(page, { archives: true });
+  await login(page);
+  await page.goto("/etudes?tab=schedule");
+  await expect(page).toHaveURL(/\/student\?tab=schedule$/);
+  await page.getByRole("link", { name: "Archives étudiantes", exact: true }).click();
+  await expect(page.getByText("Projet de mécanique archivé", { exact: true })).toBeVisible();
+  await page.goto("/reflection");
+  await expect(page).toHaveURL(/\/journal\?tab=reflection$/);
+  await expect(page.getByRole("button", { name: "Réflexion", exact: true })).toHaveAttribute("aria-pressed", "true");
+});
+
+test("focus accepts a custom duration and restores manual history", async ({ page }, info) => {
+  await backend(page);
+  await login(page);
+  await openPersonalPage(page, "Concentration", info.project.name === "mobile");
+  await page.getByLabel("Durée du minuteur en minutes").fill("42");
+  await expect(page.getByRole("timer")).toContainText("42:00");
+  await page.getByText("Ajouter une session passée", { exact: true }).click();
+  await page.getByLabel("Titre de la session passée").fill("Physique hors minuteur");
+  await page.getByLabel("Début en heure de Paris").fill("2026-10-05T09:00");
+  const saved = page.waitForRequest((request) => request.method() === "POST" && request.url().includes("/rest/v1/focus_sessions"));
+  await page.getByRole("button", { name: "Enregistrer la session passée" }).click();
+  expect((await saved).postDataJSON()).toMatchObject({
+    user_id: id, title: "Physique hors minuteur", duration: 25,
+    started_at: "2026-10-05T07:00:00.000Z", completed_at: "2026-10-05T07:25:00.000Z",
+  });
+  await expect(page.getByText("Physique hors minuteur", { exact: true })).toBeVisible();
+});
+
+test("briefing is drafted without spending credits and reminder preferences persist", async ({ page }) => {
+  await backend(page);
+  await login(page);
+  let calls = 0;
+  page.on("request", (request) => {
+    if (request.url().includes("/functions/v1/gemini-chat")) calls++;
+  });
+  await page.getByRole("link", { name: "Préparer ma journée" }).click();
+  await expect(page.getByLabel("Votre message à l’assistant")).toHaveValue(/préparer ma journée/);
+  await expect(page.getByRole("link", { name: "5 crédits disponibles" })).toBeVisible();
+  expect(calls).toBe(0);
+
+  await page.goto("/settings");
+  const reminders = page.getByLabel("Afficher les rappels de tâches dans Deepflow");
+  const focus = page.getByLabel("Reporter les rappels pendant le minuteur Focus");
+  await expect(reminders).toBeChecked();
+  await focus.click();
+  await expect(focus).toBeChecked();
+  await reminders.click();
+  await expect(reminders).not.toBeChecked();
+  await expect(focus).toBeDisabled();
+  await page.reload();
+  await expect(reminders).toBeEnabled();
+  await expect(reminders).not.toBeChecked();
+  await expect(focus).toBeChecked();
+});
 
 test("journal and reflection drafts survive route changes offline and the entry can be saved after reconnecting", async ({ page }, info) => {
   const mobile = info.project.name === "mobile";

@@ -21,8 +21,29 @@ Deno.serve(
     if (body.action === undefined || body.action === "verify") {
       return json(req, { isAdmin: Boolean(data), userId: user.id });
     }
-    if (body.action !== "directory") throw new HttpError(400, "Invalid action");
+    if (!["directory", "history", "announcements"].includes(String(body.action)))
+      throw new HttpError(400, "Invalid action");
     if (!data) throw new HttpError(403, "Administrator access required");
+
+    const service = serviceClient();
+    if (body.action === "history") {
+      const { data, error } = await service.from("admin_actions_log")
+        .select("id,action,admin_email,target_user_email,created_at")
+        .order("created_at", { ascending: false })
+        .order("id")
+        .limit(100);
+      if (error) throw new HttpError(503, "Unable to load administrator history");
+      return json(req, { entries: data });
+    }
+    if (body.action === "announcements") {
+      const { data, error } = await service.from("admin_announcements")
+        .select("id,title,content,is_active,created_at")
+        .order("created_at", { ascending: false })
+        .order("id")
+        .limit(100);
+      if (error) throw new HttpError(503, "Unable to load administrator announcements");
+      return json(req, { announcements: data });
+    }
     const offset = body.offset;
     if (
       typeof offset !== "number" ||
@@ -34,7 +55,6 @@ Deno.serve(
     }
 
     // Only a verified administrator can reach this bounded, read-only lookup.
-    const service = serviceClient();
     const profiles = await service
       .from("user_profiles")
       .select("id,email,display_name,created_at")
