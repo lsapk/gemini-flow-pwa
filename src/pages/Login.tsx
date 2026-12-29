@@ -1,7 +1,7 @@
 import AuthFrame from "@/components/layout/AuthFrame";
-import { useEffect, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { Link, Navigate, useLocation } from "react-router-dom";
-import { Eye, EyeOff, ArrowLeft, ArrowRight, Loader2 } from "lucide-react";
+import { Eye, EyeOff, ArrowRight, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -58,17 +58,13 @@ export default function Login() {
         <Brand />
       </Link>
       <h1 className="page-title">
-        {reset ? "Un nouveau départ." : "Heureux de vous retrouver."}
+        {reset ? "Réinitialiser le mot de passe" : "Connexion"}
       </h1>
-      <p className="mb-8 mt-3 text-sm leading-relaxed text-muted-foreground">
-        {reset
-          ? "Recevez un lien pour choisir un nouveau mot de passe."
-          : "Votre journée mérite un peu de clarté."}
-      </p>
+      {reset && <p className="mt-3 text-sm text-muted-foreground">Recevez un lien pour choisir un nouveau mot de passe.</p>}
       {!isSupabaseConfigured && (
         <div
           role="status"
-          className="mb-6 rounded-xl border bg-card p-4 text-sm leading-relaxed"
+          className="mt-5 rounded-xl border bg-card p-4 text-sm leading-relaxed"
         >
           La connexion est disponible après configuration de Supabase.{" "}
           <Link to="/preview" className="font-medium text-primary underline">
@@ -76,7 +72,7 @@ export default function Login() {
           </Link>
         </div>
       )}
-      <form onSubmit={submit} className="space-y-5">
+      <form onSubmit={submit} className="mt-7 space-y-5">
         <div className="space-y-2">
           <Label htmlFor="email">Adresse e-mail</Label>
           <Input

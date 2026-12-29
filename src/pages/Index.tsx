@@ -5,10 +5,8 @@ import {
   Check,
   CalendarDays,
   GraduationCap,
-  Sparkles,
   Timer,
   ShieldCheck,
-  Menu,
 } from "lucide-react";
 import { Brand } from "@/components/layout/Sidebar";
 import { Button } from "@/components/ui/button";
@@ -16,19 +14,19 @@ import { useAuth } from "@/hooks/useAuth";
 const features = [
   {
     icon: GraduationCap,
-    title: "Votre semestre, en clair.",
+    title: "Études",
     description:
       "Retrouvez vos UE, notes, examens et emploi du temps. Importez un fichier ICS depuis votre université.",
   },
   {
     icon: CalendarDays,
-    title: "Tout se rejoint.",
+    title: "Calendrier et tâches",
     description:
-      "Consultez Google Calendar et transférez vos tâches Google Tasks, avec votre accord et des contrôles explicites.",
+      "Consultez votre agenda Google et importez vos listes Google Tasks.",
   },
   {
     icon: Timer,
-    title: "Du temps pour avancer.",
+    title: "Concentration",
     description:
       "Choisissez une tâche, lancez une session et retrouvez le fil. Une pause reste toujours à portée de main.",
   },
@@ -68,18 +66,11 @@ export default function Index() {
       <main id="content">
         <section className="landing-hero mx-auto grid max-w-6xl items-center gap-10 px-5 py-14 md:px-9 md:py-24 lg:grid-cols-[1.04fr_.96fr]">
           <div>
-            <div className="mb-7 inline-flex items-center gap-2 rounded-full border bg-card px-3 py-1.5 text-[10px] font-medium text-muted-foreground">
-              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-              POUR VOS ÉTUDES. ET TOUT LE RESTE.
-            </div>
             <h1 className="landing-display">
-              Un esprit clair.
-              <br />
-              <span className="text-primary">Une journée à vous.</span>
+              Organisez votre journée
             </h1>
             <p className="mb-8 mt-6 max-w-md text-base leading-relaxed text-muted-foreground">
-              Vos cours, vos tâches, vos idées. Deepflow rassemble l’essentiel
-              pour vous aider à avancer, à votre rythme.
+              Retrouvez vos tâches, vos habitudes et vos cours au même endroit.
             </p>
             <div className="flex flex-wrap items-center gap-3">
               <Button asChild size="lg" className="gap-2 rounded-xl text-sm">
@@ -100,23 +91,19 @@ export default function Index() {
                 </Link>
               </Button>
             </div>
-            <p className="mt-5 text-xs text-muted-foreground">
-              Pensé pour les études en France. Ouvert à tous vos projets.
-            </p>
           </div>
           <div className="landing-stage">
             <div className="landing-orbit" aria-hidden="true" />
             <div className="landing-preview glass-material overflow-hidden">
               <div className="flex items-center justify-between border-b px-6 py-5">
                 <Brand small />
-                <span className="rounded-full bg-primary/10 px-2.5 py-1 text-[10px] font-semibold text-primary">
-                  APERÇU
+                <span className="text-xs text-muted-foreground">
+                  Données d’exemple
                 </span>
               </div>
               <div className="p-6 sm:p-8">
-                <p className="eyebrow mb-2">UN APERÇU DE VOTRE JOURNÉE</p>
                 <h2 className="text-2xl font-semibold tracking-[-.7px]">
-                  De la place pour l’essentiel.
+                  Aujourd’hui
                 </h2>
                 <div className="landing-focus mt-6 rounded-2xl p-5">
                   <div className="mb-3 flex items-center justify-between">
@@ -133,9 +120,6 @@ export default function Index() {
                       <ArrowRight size={16} />
                     </span>
                   </div>
-                  <p className="mt-3 text-xs text-muted-foreground">
-                    Un moment pour avancer sur votre projet.
-                  </p>
                 </div>
                 <div className="mt-4 space-y-1">
                   {[
@@ -160,24 +144,17 @@ export default function Index() {
                     </div>
                   ))}
                 </div>
-                <p className="mt-5 text-right text-[9px] text-muted-foreground">
-                  Illustration de l’interface · données d’exemple
-                </p>
               </div>
             </div>
           </div>
         </section>
         <section className="mx-auto max-w-6xl border-t border-border/70 px-5 py-16 md:px-9">
-          <p className="eyebrow mb-4">MOINS D’ONGLETS, PLUS DE CLARTÉ</p>
           <h2 className="landing-section-title mb-10">
-            Un quotidien qui respire.
+            Vos outils
           </h2>
           <div className="feature-index">
-            {features.map((feature, index) => (
+            {features.map((feature) => (
               <article key={feature.title} className="feature-row">
-                <span className="feature-number" aria-hidden="true">
-                  {String(index + 1).padStart(2, "0")}
-                </span>
                 <span className="feature-icon" aria-hidden="true">
                   <feature.icon size={21} strokeWidth={1.5} />
                 </span>

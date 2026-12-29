@@ -6,7 +6,8 @@ import {
   type FormEvent,
 } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Play, Pause, Square, Check, Timer } from "lucide-react";
+import { useLocation } from "react-router-dom";
+import { Play, Pause, Check } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
@@ -22,6 +23,8 @@ import {
 import { toast } from "sonner";
 export default function Focus() {
   const { user } = useAuth();
+  const location = useLocation();
+  const suggestedTitle: unknown = location.state?.taskTitle;
   const key = `deepflow_focus_v2_${user!.id}`;
   const [session, setSession] = useState<FocusSessionState | null>(() => {
     try {
@@ -139,8 +142,7 @@ export default function Focus() {
     event.preventDefault();
     const title = String(
       new FormData(event.currentTarget).get("title") || "",
-    ).trim();
-    if (!title) return;
+    ).trim() || "Session de concentration";
     const now = Date.now();
     setError("");
     setSession({
@@ -156,13 +158,7 @@ export default function Focus() {
   return (
     <div className="mx-auto max-w-3xl space-y-7">
       <div className="page-intro">
-        <p className="eyebrow mb-3">UNE CHOSE À LA FOIS</p>
-        <h1 className="page-title">
-          Entrez dans le flow<span className="text-primary">.</span>
-        </h1>
-        <p className="mt-2 text-sm text-muted-foreground">
-          Un moment de calme pour avancer sur ce qui compte.
-        </p>
+        <h1 className="page-title">Concentration</h1>
       </div>
       <section className="focus-room panel overflow-hidden">
         <div className="flex items-center gap-2 border-b px-6 py-4 text-xs text-muted-foreground">
@@ -173,14 +169,9 @@ export default function Focus() {
             ? session.deadline
               ? "Concentration en cours"
               : "En pause"
-            : "Votre prochaine session"}
+            : "Minuteur"}
         </div>
         <div className="p-6 text-center md:p-12">
-          <Timer
-            className="mx-auto mb-5 text-primary/70"
-            size={25}
-            strokeWidth={1.3}
-          />
           {session && (
             <h2 className="mx-auto max-w-sm break-words text-sm font-medium">
               {session.title}
@@ -189,7 +180,7 @@ export default function Focus() {
           <div
             role="timer"
             aria-label={`${Math.floor(seconds / 60)} minutes et ${seconds % 60} secondes`}
-            className="focus-clock my-8 font-light leading-none tabular-nums"
+            className="focus-clock mb-8 mt-2 font-light leading-none tabular-nums"
           >
             {String(Math.floor(seconds / 60)).padStart(2, "0")}
             <span className="text-muted-foreground/40">:</span>
@@ -238,25 +229,23 @@ export default function Focus() {
           ) : (
             <form
               onSubmit={start}
+              key={location.key}
               className="mx-auto max-w-sm space-y-5 text-left"
             >
               <div className="space-y-2">
                 <Label htmlFor="focus-title">
-                  Sur quoi allez-vous avancer ?
+                  Tâche ou sujet <span className="font-normal text-muted-foreground">(facultatif)</span>
                 </Label>
                 <Input
                   id="focus-title"
                   name="title"
-                  placeholder="Relire mon cours de statistiques…"
+                  placeholder="Relire le cours de statistiques"
+                  defaultValue={typeof suggestedTitle === "string" ? suggestedTitle.slice(0, 200) : ""}
                   maxLength={200}
-                  required
                 />
               </div>
-              <div
-                className="flex flex-wrap gap-2"
-                role="group"
-                aria-label="Durée de la session"
-              >
+              <fieldset className="flex flex-wrap gap-2">
+                <legend className="mb-2 text-sm font-medium">Durée de la session</legend>
                 {[15, 25, 45, 60, 90].map((value) => (
                   <Button
                     type="button"
@@ -269,10 +258,10 @@ export default function Focus() {
                     {value} min
                   </Button>
                 ))}
-              </div>
+              </fieldset>
               <Button type="submit" className="w-full gap-2">
                 <Play size={16} />
-                Commencer ma session
+                Démarrer le minuteur
               </Button>
             </form>
           )}

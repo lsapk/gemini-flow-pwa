@@ -8,7 +8,6 @@ import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { useSoundService } from "@/hooks/useSoundService";
 import { calculateHabitStreakMap, calculateStreak, normalizeDaysOfWeek } from "@/services/streakCalculator";
-import CreateModal from "@/components/modals/CreateModal";
 import CreateHabitForm from "@/components/modals/CreateHabitForm";
 import { Calendar } from "@/components/ui/calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -20,7 +19,8 @@ import { motion, AnimatePresence } from "framer-motion";
 import { Progress } from "@/components/ui/progress";
 import { 
   Dialog, 
-  DialogContent, 
+  DialogContent,
+  DialogDescription,
   DialogHeader, 
   DialogTitle 
 } from "@/components/ui/dialog";
@@ -55,6 +55,8 @@ export default function Habits() {
   const [activeTab, setActiveTab] = useState("active");
   const [selectedDate, setSelectedDate] = useState<Date>(new Date());
   const [showAll, setShowAll] = useState(false);
+  const [datePickerOpen, setDatePickerOpen] = useState(false);
+  const [loadError, setLoadError] = useState(false);
   const { user } = useAuth();
   const sound = useSoundService();
 
@@ -72,6 +74,7 @@ export default function Habits() {
   }, []);
 
   const hasAttemptedStreakRepair = useRef(false);
+  const latestLoad = useRef(0);
 
   const repairHabitsStreaks = useCallback(async (habitsToRepair: Habit[]) => {
     if (!user || habitsToRepair.length === 0 || hasAttemptedStreakRepair.current) return;
@@ -108,7 +111,9 @@ export default function Habits() {
 
   const fetchHabits = async (dateToUse: Date = selectedDate) => {
     if (!user) return;
+    const requestId = ++latestLoad.current;
     setIsLoading(true);
+    setLoadError(false);
     try {
       const targetDate = toLocalDateKey(dateToUse);
       const { data, error } = await supabase
@@ -181,17 +186,17 @@ export default function Habits() {
       const normalizedActive = active.map(({ should_show_today, ...habit }) => habit as Habit);
       const normalizedArchived = archived.map(({ should_show_today, ...habit }) => habit as Habit);
 
+      if (requestId !== latestLoad.current) return;
       setHabits(normalizedActive);
       setArchivedHabits(normalizedArchived);
 
       if (isViewingToday) {
         void repairHabitsStreaks([...(normalizedActive || []), ...(normalizedArchived || [])]);
       }
-    } catch (error) {
-      console.error('Error fetching habits:', error);
-      toast.error('Erreur lors du chargement des habitudes');
+    } catch {
+      if (requestId === latestLoad.current) setLoadError(true);
     } finally {
-      setIsLoading(false);
+      if (requestId === latestLoad.current) setIsLoading(false);
     }
   };
 
@@ -200,9 +205,9 @@ export default function Habits() {
   }, [user?.id]);
 
   useEffect(() => {
-
     todayStr.current = toLocalDateKey(new Date());
-    fetchHabits();
+    void fetchHabits();
+    return () => { latestLoad.current += 1; };
   }, [user, selectedDate, showAll]);
 
   const handleEdit = (habit: Habit) => { setEditingHabit(habit); setIsEditModalOpen(true); };
@@ -362,91 +367,85 @@ export default function Habits() {
   };
 
   const currentHabits = activeTab === "active" ? habits : archivedHabits;
+  const recentDates = Array.from({ length: 7 }, (_, index) => subDays(new Date(), 6 - index));
+  const chooseDate = (date: Date) => {
+    setSelectedDate(date);
+    setShowAll(false);
+    setDatePickerOpen(false);
+  };
 
   return (
     <div className="max-w-6xl mx-auto space-y-6">
       <div className="space-y-4">
-        {/* Header */}
         <div className="page-intro flex items-center justify-between">
           <div className="space-y-1">
-            <h1 className="text-2xl md:text-3xl font-bold tracking-tight">Habitudes</h1>
-            {habits.length > 0 && (
-              <div className="flex items-center gap-3">
-                <span className="text-sm text-muted-foreground">
-                  {completedToday}/{habits.length} {isViewingToday ? "aujourd'hui" : format(selectedDate, "dd/MM", { locale: fr })}
-                </span>
-                <Progress value={completionRate} className="w-24 h-1.5" />
-              </div>
-            )}
+            <h1 className="page-title">Habitudes</h1>
           </div>
-          <div className="flex items-center gap-2 flex-wrap">
+          <Button onClick={() => setIsCreateModalOpen(true)} className="gap-2">
+            <Plus className="h-4 w-4" aria-hidden="true" />
+            Nouvelle habitude
+          </Button>
+        </div>
+        <section className="panel space-y-3 p-3 sm:p-4" aria-label="Jour et progression">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="min-w-0">
+              <h2 className="text-base font-semibold capitalize">
+                {isViewingToday ? "Aujourd’hui" : format(selectedDate, "EEEE d MMMM", { locale: fr })}
+              </h2>
+              {habits.length > 0 && !isLoading && !loadError && (
+                <div className="mt-1 flex items-center gap-3">
+                  <span className="text-xs text-muted-foreground">{completedToday}/{habits.length} faites</span>
+                  <Progress aria-label="Habitudes faites" value={completionRate} className="h-1.5 w-16 sm:w-24" />
+                </div>
+              )}
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
             <Button
-              variant={showAll ? "default" : "outline"}
+              variant="outline"
               size="sm"
-              className="rounded-xl text-xs sm:text-sm"
+              aria-pressed={showAll}
               onClick={() => setShowAll(v => !v)}
-              title={showAll ? "Filtrer par jour" : "Voir toutes les habitudes"}
             >
-              {showAll ? "Filtrer par jour" : "Voir toutes"}
+              Toutes les habitudes
             </Button>
-            {!isViewingToday && (
-              <Button
-                variant="ghost"
-                size="sm"
-                className="text-xs text-primary"
-                onClick={() => setSelectedDate(new Date())}
-              >
-                Aujourd'hui
-              </Button>
-            )}
-            <Popover>
+            <Popover open={datePickerOpen} onOpenChange={setDatePickerOpen}>
               <PopoverTrigger asChild>
-                <Button
-                  variant="outline"
-                  className={cn(
-                    "justify-start text-left font-normal text-xs sm:text-sm rounded-xl",
-                    !selectedDate && "text-muted-foreground"
-                  )}
-                  size="sm"
-                  disabled={showAll}
-                >
-                  <CalendarIcon className="mr-2 h-4 w-4" />
-                  <span className="hidden sm:inline">{selectedDate ? format(selectedDate, "dd/MM/yyyy", { locale: fr }) : "Date"}</span>
-                  <span className="sm:hidden">{selectedDate ? format(selectedDate, "dd/MM", { locale: fr }) : "Date"}</span>
+                <Button variant="outline" size="sm" aria-label="Choisir une date">
+                  <CalendarIcon className="h-4 w-4" aria-hidden="true" />
                 </Button>
               </PopoverTrigger>
               <PopoverContent className="w-auto p-0" align="end">
                 <Calendar
                   mode="single"
                   selected={selectedDate}
-                  onSelect={(date) => date && setSelectedDate(date)}
+                  onSelect={(date) => date && chooseDate(date)}
                   initialFocus
                   locale={fr}
                   disabled={(date) => date > new Date()}
                 />
               </PopoverContent>
             </Popover>
-            <Button onClick={() => setIsCreateModalOpen(true)} size="sm" className="rounded-xl">
-              <Plus className="h-4 w-4 mr-1" />
-              <span className="hidden sm:inline">Nouvelle habitude</span>
-              <span className="sm:hidden">Nouveau</span>
-            </Button>
+            </div>
           </div>
-        </div>
-
-        {/* Date indicator when not viewing today */}
-        {!isViewingToday && (
-          <div className="text-xs text-muted-foreground bg-muted/50 rounded-lg px-3 py-2 text-center">
-            📅 Vous consultez le {format(selectedDate, "EEEE d MMMM yyyy", { locale: fr })}
+          <div className="habit-days" role="group" aria-label="Sept derniers jours">
+            {recentDates.map((date) => {
+              const key = toLocalDateKey(date);
+              return (
+                <button key={key} type="button" aria-label={format(date, "EEEE d MMMM", { locale: fr })} aria-pressed={!showAll && key === toLocalDateKey(selectedDate)} onClick={() => chooseDate(date)}>
+                  <span className="capitalize">{format(date, "EEE", { locale: fr })}</span>
+                  <strong className="text-sm">{date.getDate()}</strong>
+                </button>
+              );
+            })}
           </div>
-        )}
+        </section>
 
         {/* Tabs */}
         <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
           <TabsList className="grid w-full grid-cols-2">
             <TabsTrigger value="active" className="flex items-center gap-2">
               <Target className="h-4 w-4" />
-              Actives ({habits.length})
+              {showAll ? "Actives" : "Prévues"}
             </TabsTrigger>
             <TabsTrigger value="archived" className="flex items-center gap-2">
               <Archive className="h-4 w-4" />
@@ -463,7 +462,12 @@ export default function Habits() {
               transition={{ duration: 0.2, ease: [0.2, 0.8, 0.2, 1] }}
             >
               <TabsContent value={activeTab} className="mt-4">
-                {isLoading ? (
+                {loadError ? (
+                  <div className="panel space-y-3 p-5" role="alert">
+                    <p>Les habitudes n’ont pas pu être chargées.</p>
+                    <Button variant="outline" onClick={() => void fetchHabits()}>Réessayer</Button>
+                  </div>
+                ) : isLoading ? (
                   <div className="grid gap-3">
                     {[1, 2, 3].map((i) => (
                       <Card key={i} className="animate-pulse backdrop-blur-sm bg-card/60">
@@ -479,11 +483,10 @@ export default function Habits() {
                     <div className="w-16 h-16 rounded-full bg-primary/10 flex items-center justify-center mb-4">
                       <RefreshCw className="w-8 h-8 text-primary" />
                     </div>
-                    <h3 className="text-xl font-bold mb-2">{activeTab === "active" ? "Pas encore d'habitudes" : "Aucune habitude archivée"}</h3>
-                    <p className="text-muted-foreground mb-6 max-w-sm">{activeTab === "active" ? "Créez de bonnes habitudes pour améliorer votre productivité." : "Les habitudes archivées apparaîtront ici."}</p>
+                    <h3 className="mb-3 text-base font-semibold">{activeTab === "archived" ? "Aucune habitude archivée" : showAll ? "Aucune habitude active" : "Aucune habitude prévue ce jour"}</h3>
                     {activeTab === "active" && (
                       <Button onClick={() => setIsCreateModalOpen(true)} size="sm" className="rounded-xl">
-                        <Plus className="h-4 w-4 mr-2" />Créer votre première habitude
+                        <Plus className="h-4 w-4 mr-2" />Ajouter une habitude
                       </Button>
                     )}
                   </div>
@@ -506,7 +509,15 @@ export default function Habits() {
         </Tabs>
       </div>
 
-      {isCreateModalOpen && <CreateModal type="habit" onSuccess={handleCreateSuccess} />}
+      <Dialog open={isCreateModalOpen} onOpenChange={setIsCreateModalOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Nouvelle habitude</DialogTitle>
+            <DialogDescription>Choisissez l’action à répéter et les jours prévus.</DialogDescription>
+          </DialogHeader>
+          <CreateHabitForm onSuccess={handleCreateSuccess} />
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={isEditModalOpen} onOpenChange={setIsEditModalOpen}>
         <DialogContent className="max-w-md mx-auto">

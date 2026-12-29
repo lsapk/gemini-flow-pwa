@@ -33,6 +33,15 @@ export function formatTaskDate(value?: string | null): string {
     year: "numeric",
   }).format(new Date(`${key}T12:00:00Z`));
 }
+export function describeTaskDate(value?: string | null, today = parisDateKey(new Date())) {
+  const due = taskDateKey(value);
+  if (!due) return { label: value ? "Date non valide" : "Sans échéance", overdue: false };
+  if (due === today) return { label: "Aujourd’hui", overdue: false };
+  const formatted = formatTaskDate(due);
+  return due < today
+    ? { label: "En retard · " + formatted, overdue: true }
+    : { label: formatted, overdue: false };
+}
 export function planTasks<T extends PlannableTask>(
   tasks: readonly T[],
   options: { status: string; search: string; sort: string; now?: Date },

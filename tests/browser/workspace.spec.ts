@@ -134,7 +134,7 @@ async function login(page: Page) {
   await page.getByRole("button", { name: "Se connecter", exact: true }).click();
   await expect(page).toHaveURL(/\/dashboard$/);
   await expect(
-    page.getByRole("heading", { name: "Bonjour Camille." }),
+    page.getByRole("heading", { name: "Bonjour Camille" }),
   ).toBeVisible();
 }
 test("public preview, navigation and responsive layout", async ({
@@ -144,14 +144,14 @@ test("public preview, navigation and responsive layout", async ({
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto("/");
   await expect(
-    page.getByRole("heading", { name: /Un esprit clair/ }),
+    page.getByRole("heading", { name: "Organisez votre journée" }),
   ).toBeVisible();
   await page.getByRole("link", { name: "Explorer l’interface" }).click();
   await expect(
-    page.getByText("Aperçu du design", { exact: false }),
+    page.getByText("Aperçu interactif", { exact: false }),
   ).toBeVisible();
   await expect(
-    page.getByRole("heading", { name: "Bonjour Camille." }),
+    page.getByRole("heading", { name: "Bonjour Camille" }),
   ).toBeVisible();
   expect(
     await page.evaluate(
@@ -162,31 +162,40 @@ test("public preview, navigation and responsive layout", async ({
     path: `docs/preview-${info.project.name}.png`,
     fullPage: true,
   });
-  await page.getByRole("button", { name: "Activer le thème sombre" }).click();
-  await expect(page.locator("html")).toHaveClass(/dark/);
+  await page.getByRole("button", { name: "Activer le thème clair" }).click();
+  await expect(page.locator("html")).toHaveClass(/light/);
   await page.screenshot({
-    path: `docs/preview-${info.project.name}-dark.png`,
+    path: `docs/preview-${info.project.name}-light.png`,
     fullPage: true,
   });
-  await page.getByRole("button", { name: "Activer le thème clair" }).click();
+  await page.getByRole("button", { name: "Activer le thème sombre" }).click();
+  await expect(page.locator("html")).toHaveClass(/dark/);
+  await page.getByRole("textbox", { name: "Nouvelle tâche" }).fill("Préparer mon sac");
+  await page.getByRole("button", { name: "Ajouter", exact: true }).click();
+  await page.getByRole("button", { name: "Terminer : Préparer mon sac" }).click();
+  await expect(page.getByRole("button", { name: "Terminée : Préparer mon sac" })).toBeDisabled();
   if (info.project.name === "mobile") {
     const dock = page.getByRole("navigation", { name: "Navigation rapide" });
-    await expect(dock.getByRole("link", { name: "Accueil" })).toHaveAttribute(
+    await expect(dock.getByRole("link", { name: "Aujourd’hui" })).toHaveAttribute(
       "aria-current",
       "page",
     );
+    await expect(dock.getByRole("link", { name: "Habitudes" })).toHaveAttribute("href", "/habits");
+    await expect(dock.getByRole("link", { name: "Focus" })).toHaveAttribute("href", "/focus");
     await dock.getByRole("button", { name: "Plus" }).click();
     const sheet = page.getByRole("dialog", { name: "Tout Deepflow" });
-    await expect(sheet.getByRole("link", { name: "Habitudes" })).toBeVisible();
+    await expect(sheet.getByRole("link", { name: "Calendrier" })).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(dock.getByRole("button", { name: "Plus" })).toBeFocused();
-    await dock.getByRole("link", { name: "Études" }).click();
+    await dock.getByRole("button", { name: "Plus" }).click();
+    await sheet.getByRole("link", { name: "Études" }).click();
   } else {
+    const navigation = page.getByRole("navigation", { name: "Navigation principale" });
     await expect(
-      page.getByRole("link", { name: "Crédits IA", exact: true }),
+      navigation.getByRole("link", { name: "Habitudes", exact: true }),
     ).toBeInViewport({ ratio: 1 });
-    await page
-      .getByRole("link", { name: "Espace étudiant", exact: true })
+    await navigation
+      .getByRole("link", { name: "Études", exact: true })
       .click();
   }
   await expect(page).toHaveURL(/\/login$/);
@@ -202,14 +211,14 @@ test("authenticated task CRUD, student, Google and credits error states", async 
     exact: true,
   });
   await expect(
-    shortcuts.getByRole("link", { name: "Objectifs" }),
-  ).toHaveAttribute("href", "/goals");
+    shortcuts.getByRole("link", { name: /Calendrier/ }),
+  ).toHaveAttribute("href", "/calendar");
   await expect(
     shortcuts.getByRole("link", { name: "Habitudes" }),
   ).toHaveAttribute("href", "/habits");
   await expect(
-    shortcuts.getByRole("link", { name: "Assistant IA" }),
-  ).toHaveAttribute("href", "/ai-assistant");
+    shortcuts.getByRole("link", { name: /Études/ }),
+  ).toHaveAttribute("href", "/student");
   await page.getByRole("link", { name: "Nouvelle tâche", exact: true }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel("Titre").fill("Préparer le TD de statistiques");
@@ -217,7 +226,12 @@ test("authenticated task CRUD, student, Google and credits error states", async 
   await expect(
     page.getByRole("heading", { name: "Préparer le TD de statistiques" }),
   ).toBeVisible();
-  await page.getByRole("button", { name: "Supprimer", exact: true }).click();
+  await page.getByRole("button", { name: "Actions pour Préparer le TD de statistiques" }).click();
+  await page.getByRole("menuitem", { name: "Se concentrer sur cette tâche" }).click();
+  await expect(page.getByLabel(/Tâche ou sujet/)).toHaveValue("Préparer le TD de statistiques");
+  await page.goBack();
+  await page.getByRole("button", { name: "Actions pour Préparer le TD de statistiques" }).click();
+  await page.getByRole("menuitem", { name: "Supprimer", exact: true }).click();
   await page
     .getByRole("alertdialog")
     .getByRole("button", { name: "Supprimer", exact: true })
@@ -227,7 +241,7 @@ test("authenticated task CRUD, student, Google and credits error states", async 
   ).toHaveCount(0);
   await page.goto("/student");
   await expect(
-    page.getByRole("heading", { name: "Votre semestre, au clair." }).first(),
+    page.getByRole("heading", { name: "Études", exact: true }),
   ).toBeVisible();
   const downloaded = page.waitForEvent("download");
   await page
@@ -319,18 +333,13 @@ test("all primary screens stay inside the viewport with the new materials", asyn
   await login(page);
   if (info.project.name === "mobile") {
     await page
-      .getByRole("navigation", { name: "Navigation rapide" })
-      .getByRole("button", { name: "Créer" })
-      .click();
-    await page
-      .getByRole("dialog", { name: "Créer" })
       .getByRole("link", { name: "Nouvelle tâche" })
       .click();
     await expect(
-      page.getByRole("dialog", { name: "Votre prochain pas" }),
+      page.getByRole("dialog", { name: "Nouvelle tâche" }),
     ).toBeVisible();
     await page
-      .getByRole("dialog", { name: "Votre prochain pas" })
+      .getByRole("dialog", { name: "Nouvelle tâche" })
       .getByRole("button", { name: "Fermer" })
       .click();
   } else {

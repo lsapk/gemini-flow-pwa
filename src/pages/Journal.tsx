@@ -385,22 +385,10 @@ export default function Journal() {
   }
 
   return (
-    <div className="container mx-auto p-4 sm:p-6 space-y-6 max-w-4xl min-h-[calc(100vh-100px)]">
+    <div className="mx-auto max-w-4xl space-y-5">
       {/* Header */}
       <div className="page-intro flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-        <div className="flex items-center gap-3">
-          <div className="h-12 w-12 rounded-[1.25rem] bg-primary/10 flex items-center justify-center text-primary shadow-inner">
-            <BookOpen className="h-6 w-6" />
-          </div>
-          <div>
-            <h1 className="text-2xl sm:text-3xl font-heading font-bold tracking-tight">
-              Journal & Réflexion
-            </h1>
-            <p className="text-sm text-muted-foreground font-medium">
-              Capturez vos pensées et évoluez chaque jour
-            </p>
-          </div>
-        </div>
+        <h1 className="page-title">Journal</h1>
         <div className="flex bg-secondary p-1 rounded-2xl border self-stretch sm:self-auto" role="group" aria-label="Mode du journal">
           <button
             type="button"
@@ -445,9 +433,9 @@ export default function Journal() {
             {!showJournalForm && (
               <Button
                 onClick={() => setShowJournalForm(true)}
-                className="w-full h-16 rounded-[1.5rem] border-dashed border-2 bg-primary/5 hover:bg-primary/10 text-primary border-primary/20 font-bold text-lg active:scale-[0.98] transition-all"
+                className="gap-2"
               >
-                <Plus className="h-6 w-6 mr-2" /> Écrire une nouvelle entrée
+                <Plus className="h-4 w-4" aria-hidden="true" /> Nouvelle entrée
               </Button>
             )}
 

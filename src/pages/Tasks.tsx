@@ -1,13 +1,7 @@
 import { useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import {
-  CheckCheck,
-  Filter,
-  Plus,
-  Search,
-  SlidersHorizontal,
-} from "lucide-react";
+import { ClipboardList, Plus, Search, X } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { Button } from "@/components/ui/button";
@@ -154,33 +148,24 @@ export default function Tasks() {
     }
   };
   const visible = planTasks(tasks, { status, sort, search });
+  const count = visible.length + (visible.length === 1 ? " tâche" : " tâches");
+  const openNew = () => {
+    setEditing(null);
+    setDialog(true);
+  };
   return (
-    <div className="space-y-7">
+    <div className="mx-auto max-w-5xl space-y-5">
       <div className="page-intro flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <p className="eyebrow mb-3">UN PAS APRÈS L’AUTRE</p>
-          <h1 className="page-title">
-            Mes tâches<span className="text-primary">.</span>
-          </h1>
-          <p className="mt-2 text-sm text-muted-foreground">
-            Une liste claire pour vous concentrer sur l’essentiel.
-          </p>
-        </div>
-        <Button
-          onClick={() => {
-            setEditing(null);
-            setDialog(true);
-          }}
-          className="gap-2"
-        >
+        <h1 className="page-title">Tâches</h1>
+        <Button onClick={openNew} className="gap-2">
           <Plus size={16} />
           Nouvelle tâche
         </Button>
       </div>
-      <div className="panel p-4">
-        <div className="flex flex-wrap items-center justify-between gap-4">
+      <div className="task-toolbar">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div
-            className="flex flex-wrap gap-1"
+            className="flex flex-wrap gap-1.5"
             role="group"
             aria-label="Filtrer les tâches"
           >
@@ -191,21 +176,19 @@ export default function Tasks() {
                 variant={status === filter.key ? "secondary" : "ghost"}
                 aria-pressed={status === filter.key}
                 onClick={() => setFilter("status", filter.key)}
-                className="text-xs"
+                className="text-sm"
               >
                 {filter.label}
               </Button>
             ))}
           </div>
-          <span className="text-xs text-muted-foreground">
-            {visible.length} tâche{visible.length !== 1 ? "s" : ""}
-          </span>
+          {!query.isLoading && !query.isError && <span role="status" className="text-sm text-muted-foreground">{count}</span>}
         </div>
-        <div className="mt-4 flex flex-col gap-3 border-t pt-4 sm:flex-row">
+        <div className="flex flex-wrap gap-2">
           <div className="relative flex-1">
             <Search
               size={15}
-              className="absolute left-3 top-3 text-muted-foreground"
+              className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"
               aria-hidden="true"
             />
             <Input
@@ -213,14 +196,19 @@ export default function Tasks() {
               placeholder="Rechercher une tâche…"
               value={search}
               onChange={(event) => setFilter("q", event.target.value)}
-              className="pl-9"
+              className="min-w-40 pl-9 pr-10"
             />
+            {search && (
+              <button type="button" aria-label="Effacer la recherche" className="absolute inset-y-0 right-0 grid w-10 place-items-center text-muted-foreground" onClick={() => setFilter("q", "")}>
+                <X size={15} aria-hidden="true" />
+              </button>
+            )}
           </div>
           <select
             aria-label="Trier les tâches"
             value={sort}
             onChange={(event) => setFilter("sort", event.target.value)}
-            className="rounded-lg border bg-card px-3 py-2 text-sm"
+            className="task-select max-w-full"
           >
             <option value="due">Échéance puis priorité</option>
             <option value="priority">Priorité puis échéance</option>
@@ -239,12 +227,26 @@ export default function Tasks() {
             Réessayer
           </Button>
         </div>
+      ) : query.isLoading ? (
+        <p role="status" className="panel p-6 text-muted-foreground">Chargement des tâches…</p>
+      ) : visible.length === 0 ? (
+        <div className="panel empty-state">
+          <ClipboardList size={28} aria-hidden="true" />
+          <p className="mb-4 text-sm font-medium">{search.trim() ? "Aucune tâche ne correspond à la recherche." : "Aucune tâche dans cette vue."}</p>
+          {search.trim() ? (
+            <Button variant="outline" onClick={() => setFilter("q", "")}>Effacer la recherche</Button>
+          ) : status === "pending" || status === "all" ? (
+            <Button variant="outline" onClick={openNew}>Ajouter une tâche</Button>
+          ) : (
+            <Button variant="outline" onClick={() => setFilter("status", "all")}>Voir toutes les tâches</Button>
+          )}
+        </div>
       ) : (
         <TaskList
           tasks={visible}
-          loading={query.isLoading}
+          busy={busy}
           onEdit={(task) => {
-            setEditing(tasks.find((item) => item.id === task.id) || null);
+            setEditing(task);
             setDialog(true);
           }}
           onDelete={setDeleting}
@@ -269,10 +271,10 @@ export default function Tasks() {
         <DialogContent>
           <DialogHeader>
             <DialogTitle>
-              {editing ? "Modifier la tâche" : "Votre prochain pas"}
+              {editing ? "Modifier la tâche" : "Nouvelle tâche"}
             </DialogTitle>
             <DialogDescription>
-              Une action précise, avec une échéance si nécessaire.
+              Le titre suffit pour enregistrer la tâche.
             </DialogDescription>
           </DialogHeader>
           <CreateTaskForm

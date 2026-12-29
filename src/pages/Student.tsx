@@ -414,24 +414,13 @@ export default function Student() {
   }
 
   return (
-    <div className="min-w-0 bg-background">
+    <div className="min-w-0">
       <section
         aria-label="Espace étudiant"
-        className="mx-auto max-w-7xl space-y-7 px-4 pb-12 pt-6 md:px-8 md:pt-8"
+        className="mx-auto max-w-7xl space-y-5 pb-8"
       >
         <header className="page-intro flex flex-col justify-between gap-5 sm:flex-row sm:items-end">
-          <div>
-            <div className="mb-3 flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.2em] text-primary">
-              <GraduationCap className="h-4 w-4" /> Espace étudiant
-            </div>
-            <h1 className="text-3xl font-semibold tracking-tight md:text-4xl">
-              Votre semestre, au clair.
-            </h1>
-            <p className="mt-3 max-w-xl text-sm leading-relaxed text-muted-foreground">
-              Cours, évaluations et révisions : un espace pour avancer, quel que
-              soit votre établissement.
-            </p>
-          </div>
+          <h1 className="page-title">Études</h1>
           <div className="flex flex-wrap gap-2">
             <Button
               variant="outline"
@@ -442,7 +431,7 @@ export default function Student() {
               Exporter mes données
             </Button>
             <Button
-              variant="outline"
+              variant={profileQuery.data ? "outline" : "default"}
               onClick={() => setProfileOpen(true)}
               disabled={!canEdit || busy}
             >
@@ -491,7 +480,7 @@ export default function Student() {
                   .join(" · ") || "Parcours à renseigner"}
               </span>
               <Badge variant="secondary" className="sm:ml-auto">
-                {profile?.academic_year} · S{profile?.semester}
+                {profile ? profile.academic_year + " · S" + profile.semester : "Semestre à renseigner"}
               </Badge>
             </div>
             {notice && (

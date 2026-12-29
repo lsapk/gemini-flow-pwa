@@ -168,15 +168,9 @@ export default function CalendarPage() {
     (events.error && message(events.error)) ||
     (local.error && message(local.error));
   return (
-    <div className="mx-auto max-w-6xl space-y-8">
-      <header className="page-intro flex flex-col justify-between gap-5 sm:flex-row sm:items-end">
-        <div>
-          <p className="eyebrow">Votre semaine</p>
-          <h1 className="page-title">Calendrier</h1>
-          <p className="mt-3 text-sm text-muted-foreground">
-            Vos rendez-vous et vos échéances, dans un même espace.
-          </p>
-        </div>
+    <div className="mx-auto max-w-6xl space-y-5">
+      <header className="page-intro flex items-center justify-between">
+        <h1 className="page-title">Calendrier</h1>
         <Button
           variant="outline"
           onClick={() => void refresh()}
@@ -189,7 +183,7 @@ export default function CalendarPage() {
         </Button>
       </header>
       <section
-        className="calendar-toolbar panel flex flex-wrap items-center justify-between gap-4 p-4"
+        className="calendar-toolbar panel flex flex-wrap items-center justify-between gap-2 p-2 sm:p-4"
         aria-label="Choisir la semaine"
       >
         <div className="flex items-center gap-2">
@@ -202,7 +196,7 @@ export default function CalendarPage() {
           >
             <ChevronLeft className="h-4 w-4" />
           </Button>
-          <span className="text-sm font-medium">
+          <span className="text-sm font-medium" aria-live="polite">
             Semaine du{" "}
             {start.toLocaleDateString("fr-FR", {
               day: "numeric",
@@ -220,14 +214,14 @@ export default function CalendarPage() {
             <ChevronRight className="h-4 w-4" />
           </Button>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex max-w-full flex-wrap items-center gap-2">
           <Label htmlFor="calendar-date" className="sr-only">
             Date à afficher
           </Label>
           <Input
             id="calendar-date"
             type="date"
-            className="w-auto"
+            className="w-auto min-w-0"
             value={date}
             required
             onChange={(event) => {

@@ -1,37 +1,27 @@
-import { useEffect, useState } from "react";
-import { Link, useLocation } from "react-router-dom";
+import { useEffect, useRef, useState } from "react";
+import { Link, useLocation, useNavigationType } from "react-router-dom";
 import { useTheme } from "next-themes";
-import { Moon, Sun, ArrowUpRight, ChevronRight, WifiOff } from "lucide-react";
+import { Moon, Sun, Plus, WifiOff } from "lucide-react";
 import Sidebar, { Brand } from "./Sidebar";
 import MobileDock from "./MobileDock";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/hooks/useAuth";
+import { workspaceTitles } from "./navigation";
 
-const titles: Record<string, string> = {
-  "/dashboard": "Vue d’ensemble",
-  "/preview": "Vue d’ensemble",
-  "/student": "Espace étudiant",
-  "/connections": "Connexions",
-  "/tasks": "Mes tâches",
-  "/credits": "Crédits IA",
-  "/focus": "Concentration",
-  "/journal": "Journal",
-  "/settings": "Paramètres",
-  "/calendar": "Calendrier",
-  "/goals": "Objectifs",
-  "/habits": "Habitudes",
-  "/ai-assistant": "Assistant IA",
-  "/analysis": "Analyse",
-  "/profile": "Profil IA",
-  "/support": "Aide et support",
-  "/developers": "API développeurs",
-  "/admin": "Administration",
-};
 export default function AppLayout({ children }: { children: React.ReactNode }) {
   const [online, setOnline] = useState(navigator.onLine);
   const { user } = useAuth();
   const { resolvedTheme, setTheme } = useTheme();
-  const location = useLocation();
+  const { pathname } = useLocation();
+  const navigationType = useNavigationType();
+  const previousPath = useRef(pathname);
+  const preview = pathname === "/preview";
+  const showTaskShortcut = !preview && pathname !== "/dashboard" && pathname !== "/tasks";
+  useEffect(() => {
+    if (previousPath.current === pathname) return;
+    previousPath.current = pathname;
+    if (navigationType !== "POP") window.scrollTo(0, 0);
+  }, [pathname, navigationType]);
   useEffect(() => {
     const update = () => setOnline(navigator.onLine);
     window.addEventListener("online", update);
@@ -46,38 +36,37 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
     user?.email?.split("@")[0] ||
     "Visiteur";
   return (
-    <div className="app-shell min-h-dvh" data-area={location.pathname.slice(1)}>
+    <div className="app-shell min-h-dvh" data-area={pathname.slice(1)}>
+      <img className="flow-wallpaper" alt="" src="/images/aurora.png" />
       <a className="skip-link" href="#main-content">
         Aller au contenu
       </a>
       <div className="workspace-rail fixed inset-y-0 left-0 z-30 hidden md:block">
-        <Sidebar />
+        <Sidebar preview={preview} />
       </div>
       <div className="workspace-column min-w-0">
-        <header className="workspace-header glass-material flex items-center justify-between gap-3 px-4 sm:px-6">
+        <header className="workspace-header flex items-center justify-between gap-2 px-4 sm:px-7">
           <div className="flex min-w-0 items-center gap-3">
             <Link
-              to={location.pathname === "/preview" ? "/preview" : "/dashboard"}
-              className="md:hidden"
-              aria-label="Vue d’ensemble Deepflow"
+              to={preview ? "/preview" : "/dashboard"}
+              className="flow-home"
+              aria-label="DeepFlow, accueil"
             >
               <Brand small />
             </Link>
-            <span className="hidden items-center gap-3 text-sm text-muted-foreground md:flex">
-              <Link
-                to={
-                  location.pathname === "/preview" ? "/preview" : "/dashboard"
-                }
-              >
-                Mon espace
-              </Link>
-              <ChevronRight size={14} aria-hidden="true" />
-              <span className="text-foreground">
-                {titles[location.pathname] || "Développement personnel"}
-              </span>
+            <span className="hidden truncate text-sm font-medium text-muted-foreground md:block">
+              {workspaceTitles[pathname] || "Mon espace"}
             </span>
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex shrink-0 items-center gap-1 sm:gap-2">
+            {showTaskShortcut && (
+              <Button asChild size="sm" variant="outline" className="gap-1.5">
+                <Link to="/tasks?new=1" aria-label="Nouvelle tâche" title="Nouvelle tâche">
+                  <Plus size={16} aria-hidden="true" />
+                  <span className="hidden sm:inline">Nouvelle tâche</span>
+                </Link>
+              </Button>
+            )}
             <Button
               variant="ghost"
               size="icon"
@@ -96,10 +85,10 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
                 <Moon size={17} />
               )}
             </Button>
-            {user ? (
+            {!preview && user ? (
               <Link
                 to="/settings"
-                className="flex items-center gap-2"
+                className="flex min-h-11 items-center gap-2 rounded-full p-1"
                 aria-label="Paramètres du compte"
               >
                 <span className="avatar-dot">
@@ -109,15 +98,11 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
                   {name}
                 </span>
               </Link>
-            ) : (
-              <Link
-                to="/register"
-                className="inline-flex items-center gap-1.5 text-xs font-medium"
-              >
-                Créer mon espace
-                <ArrowUpRight size={14} />
-              </Link>
-            )}
+            ) : preview ? (
+              <Button asChild size="sm" variant="outline">
+                <Link to={user ? "/dashboard" : "/login"}>{user ? "Mon espace" : "Se connecter"}</Link>
+              </Button>
+            ) : null}
           </div>
         </header>
         {!online && (
@@ -130,12 +115,12 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
         <main
           id="main-content"
           tabIndex={-1}
-          className="workspace-content mx-auto w-full max-w-[1440px] p-4 sm:p-6 xl:p-9"
+          className="workspace-content mx-auto w-full max-w-[1320px] p-4 sm:p-7 xl:px-10"
         >
           {children}
         </main>
       </div>
-      <MobileDock />
+      <MobileDock preview={preview} />
     </div>
   );
 }
