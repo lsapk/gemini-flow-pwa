@@ -1,5 +1,6 @@
+import { useState } from "react";
 import { Link, NavLink, useLocation } from "react-router-dom";
-import { ChevronDown, Settings2 } from "lucide-react";
+import { ChevronDown, Settings2, ShieldCheck } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { accountGroup, homeItem, navigationGroups } from "./navigation";
 
@@ -18,16 +19,69 @@ export function Brand({ small = false }: { small?: boolean }) {
   );
 }
 
-export default function Sidebar({ preview }: { preview: boolean }) {
+export default function Sidebar({ preview, admin, userId }: { preview: boolean; admin: boolean; userId?: string }) {
   const { pathname } = useLocation();
   const home = preview ? "/preview" : homeItem.path;
+  const key = "deepflow.navigation." + (userId || "preview");
+  const [order, setOrder] = useState<string[]>(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(key) || "[]");
+      return Array.isArray(saved) ? saved.filter(x => typeof x === "string") : [];
+    } catch { return []; }
+  });
+  const [drag, setDrag] = useState("");
+  const [over, setOver] = useState("");
+  const [notice, setNotice] = useState("");
+  const links = navigationGroups.flatMap(group => group.items);
+  if (admin) links.splice(1,0,{ path: "/admin", label: "Admin", icon: ShieldCheck });
+  const rank = (path: string) => order.includes(path) ? order.indexOf(path) : order.length;
+  links.sort((a,b) => rank(a.path) - rank(b.path));
+  const move = (path: string, index: number) => {
+    const from = links.findIndex(item => item.path === path);
+    if (from < 0 || index < 0 || index >= links.length || index === from) return;
+    const paths = links.map(item => item.path);
+    paths.splice(from,1);
+    paths.splice(index,0,path);
+    setOrder(paths);
+    setNotice(links[from].label + " en position " + (index + 1));
+    try { localStorage.setItem(key,JSON.stringify(paths)); }
+    catch { setNotice("Ordre modifié pour cette session seulement."); }
+  };
   const renderLinks = (items: typeof accountGroup.items) =>
-    items.map(({ path, label, icon: Icon }) => (
+    items.map(({ path, label, icon: Icon }, index) => (
       <NavLink
         key={path}
         to={path === homeItem.path ? home : path}
         end
-        title={label}
+        draggable={items === links}
+        onDragStart={e => {
+          if(items !== links) return;
+          setDrag(path);
+          e.dataTransfer.effectAllowed = "move";
+          e.dataTransfer.setData("text/plain",path);
+        }}
+        onDragOver={e => {
+          if(!drag || items !== links) return;
+          e.preventDefault();
+          setOver(path);
+          const nav = e.currentTarget.closest("nav");
+          if(nav && e.clientY < 65) nav.scrollTop -= 14;
+          if(nav && e.clientY > window.innerHeight - 65) nav.scrollTop += 14;
+        }}
+        onDrop={e => {
+          if(!drag || items !== links) return;
+          e.preventDefault();
+          move(drag,index);
+          setDrag(""); setOver("");
+        }}
+        onDragEnd={()=>{setDrag("");setOver("");}}
+        onKeyDown={e => {
+          if(items !== links || !e.altKey || !["ArrowUp","ArrowDown"].includes(e.key)) return;
+          e.preventDefault();
+          move(path,index + (e.key === "ArrowUp" ? -1 : 1));
+        }}
+        data-drop={over === path}
+        title={items === links ? label + " · Glisser ou Alt + ↑ / ↓" : label}
         className={({ isActive }) => cn("sidebar-link", isActive && "sidebar-link-active")}
       >
         <Icon size={18} strokeWidth={1.8} aria-hidden="true" />
@@ -41,12 +95,8 @@ export default function Sidebar({ preview }: { preview: boolean }) {
         <Brand />
       </Link>
       <nav aria-label="Navigation principale" className="min-h-0 flex-1 overflow-y-auto px-3 pb-5">
-        {navigationGroups.map(({ label, items }) => (
-          <div key={label} className="workspace-nav-group">
-            <p className="nav-caption">{label}</p>
-            {renderLinks(items)}
-          </div>
-        ))}
+        <span className="sr-only" aria-live="polite">{notice}</span>
+        {renderLinks(links)}
         <details className="workspace-account" open={accountGroup.items.some(({ path }) => path === pathname) || undefined}>
           <summary className="sidebar-link" title={accountGroup.label}>
             <Settings2 size={18} aria-hidden="true" />

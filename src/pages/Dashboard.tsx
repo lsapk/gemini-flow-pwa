@@ -1,3 +1,4 @@
+import HomeAgent from "@/components/HomeAgent";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -42,6 +43,7 @@ export function DashboardView({
   data,
   name,
   preview = false,
+  userId,
   onCreate,
   onToggle,
   savingTaskId,
@@ -49,6 +51,7 @@ export function DashboardView({
   data: OverviewData;
   name: string;
   preview?: boolean;
+  userId?: string;
   onCreate?: (title: string, day: string) => Promise<void>;
   onToggle: (task: OverviewTask) => void;
   savingTaskId?: string | null;
@@ -90,12 +93,12 @@ export function DashboardView({
     <header>
       <p>{dateLabel.format(now)}</p>
       <h1>Bonjour {name}</h1>
-      <form className="ice capture" onSubmit={submit}>
+      {userId ? <HomeAgent key={userId} userId={userId} day={selected}/> : <form className="ice capture" onSubmit={submit}>
         {preview ? <Plus size={19} aria-hidden /> : <Link to="/tasks?new=1" aria-label="Nouvelle tâche" title="Nouvelle tâche"><Plus size={19} aria-hidden /></Link>}
         <input aria-label="Nouvelle tâche" value={draft} onChange={event => setDraft(event.target.value)}
           disabled={busy} maxLength={200} required placeholder={selected === today ? "Que veux-tu faire aujourd’hui ?" : "Prévoir une tâche pour le " + caption} />
         <button disabled={busy || !draft.trim()}>{busy ? "Ajout…" : "Ajouter"}</button>
-      </form>
+      </form>}
       {!preview && <nav aria-label="Raccourcis" className="flow-links"><Link to="/calendar">Calendrier</Link><Link to="/habits">Habitudes</Link><Link to="/student">Études</Link></nav>}
       {preview && <small>Aperçu interactif · Les exemples sont réinitialisés au rechargement.</small>}
     </header>
@@ -265,13 +268,7 @@ export default function Dashboard() {
           user?.email?.split("@")[0] ||
           "vous",
       )}
-      onCreate={async (title, due_date) => {
-        if (!user) throw new Error("Session expirée");
-        const { error } = await supabase.from("tasks").insert({ title, due_date, priority: "medium", user_id: user.id });
-        if (error) throw error;
-        await Promise.all(["overview","tasks"].map(key => client.invalidateQueries({queryKey: [key,user.id]})));
-        toast.success("Tâche ajoutée.");
-      }}
+      userId={user?.id}
       onToggle={toggle}
       savingTaskId={savingTaskId}
     />

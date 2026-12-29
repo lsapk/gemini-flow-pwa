@@ -220,3 +220,36 @@ test("disallowed origins and non-POST requests cannot reach authentication", asy
   );
   assert.equal(state.calls.length, 0);
 });
+
+let planner;
+globalThis.Deno.serve = fn => {planner=fn};
+await import("../supabase/functions/home-planner/index.ts");
+const prompt={message:"Planifier mes révisions",day:"2026-12-29"};
+test("planner checks authentication, consent and quotas before generation",async()=>{
+  reset();
+  assert.equal((await planner(request(prompt,""))).status,401);
+  state.allow=false;
+  assert.equal((await planner(request(prompt))).status,429);
+  assert.equal(state.providerCalls,0);
+  assert.ok(!state.calls.some(c=>c[0]==="filter"));
+});
+test("planner validates actions and loads only the signed-in user's selected context",async()=>{
+  reset();
+  const valid={summary:"Révisions",actions:[
+    {type:"task",title:"SQL",date:"2026-12-30"},
+    {type:"habit",title:"Lire",frequency:"daily"},
+    {type:"event",title:"Examen",date:"2027-01-03"},
+    {type:"goal",title:"Valider le semestre"},{type:"focus",title:"Réviser"}]};
+  globalThis.fetch=async()=>Response.json({candidates:[{content:{parts:[{text:JSON.stringify(valid)}]}}]});
+  const result=await planner(request({...prompt,personalize:true}));
+  assert.equal(result.status,200);
+  assert.equal((await result.json()).actions.length,5);
+  assert.equal(state.calls.filter(c=>c[0]==="filter" && c[3]==="user_id" && c[4]==="alice").length,4);
+  assert.equal(state.calls.find(c=>c[2]==="finish_ai_credit")[3].p_succeeded,true);
+});
+test("planner rejects unsupported actions and releases credit",async()=>{
+  reset();
+  globalThis.fetch=async()=>Response.json({candidates:[{content:{parts:[{text:JSON.stringify({summary:"x",actions:[{type:"delete",title:"x"}]})}]}}]});
+  assert.equal((await planner(request(prompt))).status,502);
+  assert.equal(state.calls.find(c=>c[2]==="finish_ai_credit")[3].p_succeeded,false);
+});

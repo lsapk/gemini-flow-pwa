@@ -45,6 +45,7 @@ export interface GoogleSyncResult {
   transferred: number;
   remaining: number;
   skippedDeleted: number;
+  interruption?: { code: string; message?: string };
 }
 
 export class GoogleConnectionError extends Error {

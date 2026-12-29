@@ -1,4 +1,4 @@
-import { admin, authenticate, body, config, cors, failure, json, store, tokenRequest } from '../_shared/google.ts';
+import { approvedOrigin, admin, authenticate, body, config, cors, failure, json, store, tokenRequest } from '../_shared/google.ts';
 import { cookieValue, decrypt, encrypt, GOOGLE_SCOPES, GoogleError, hasRequiredScopes, randomSecret, sha256 } from '../_shared/google-domain.ts';
 
 const cookieName = 'deepflow_google_nonce';
@@ -31,7 +31,7 @@ Deno.serve(async (request: Request) => {
       const stateHash = await sha256(state);
       await store(db, 'state_create', userId, {
         state_hash: stateHash, nonce_hash: await sha256(nonce),
-        verifier_cipher: await encrypt(verifier, settings.encryptionKey, `pkce:${stateHash}`),
+        verifier_cipher: await encrypt(approvedOrigin(request) === settings.origin ? verifier : "vercel:" + verifier, settings.encryptionKey, `pkce:${stateHash}`),
       });
       const authorize = new URL(`${settings.supabaseUrl}/functions/v1/google-oauth/authorize`);
       authorize.searchParams.set('state', state);
@@ -48,7 +48,9 @@ Deno.serve(async (request: Request) => {
       if (!nonce || !/^[a-zA-Z0-9_-]{43}$/.test(nonce)) return redirect(`${settings.origin}/connections?google=invalid_state`);
       const pending = await store<OAuthState | null>(db, 'state_begin', null, { state_hash: stateHash, nonce_hash: await sha256(nonce) });
       if (!pending) return redirect(`${settings.origin}/connections?google=invalid_state`);
-      const verifier = await decrypt(pending.verifier_cipher, settings.encryptionKey, `pkce:${stateHash}`);
+      const saved = await decrypt(pending.verifier_cipher, settings.encryptionKey, `pkce:${stateHash}`);
+      const verifier = saved.replace(/^vercel:/, "");
+      if (saved.startsWith("vercel:")) settings.origin = "https://deepflow-navy.vercel.app";
       const consent = new URL('https://accounts.google.com/o/oauth2/v2/auth');
       consent.search = new URLSearchParams({
         client_id: settings.clientId, redirect_uri: settings.redirectUri, response_type: 'code',
@@ -65,11 +67,13 @@ Deno.serve(async (request: Request) => {
     // Atomic DELETE ... RETURNING makes codes single-use even for simultaneous callbacks.
     const pending = await store<OAuthState | null>(db, 'state_consume', null, { state_hash: stateHash, nonce_hash: await sha256(nonce) });
     if (!pending) return redirect(`${settings.origin}/connections?google=invalid_state`, clearCookie);
+    const saved = await decrypt(pending.verifier_cipher, settings.encryptionKey, `pkce:${stateHash}`);
+    if (saved.startsWith("vercel:")) settings.origin = "https://deepflow-navy.vercel.app";
     if (url.searchParams.has('error')) return redirect(`${settings.origin}/connections?google=denied`, clearCookie);
     const code = url.searchParams.get('code');
     if (!code || code.length > 4096) return redirect(`${settings.origin}/connections?google=invalid_state`, clearCookie);
     try {
-      const verifier = await decrypt(pending.verifier_cipher, settings.encryptionKey, `pkce:${stateHash}`);
+      const verifier = saved.replace(/^vercel:/, "");
       const tokens = await tokenRequest({ code, code_verifier: verifier, grant_type: 'authorization_code', redirect_uri: settings.redirectUri });
       const scopes = typeof tokens.scope === 'string' ? tokens.scope.split(' ') : [];
       if (!hasRequiredScopes(scopes) || typeof tokens.access_token !== 'string' || typeof tokens.refresh_token !== 'string' || typeof tokens.expires_in !== 'number') {

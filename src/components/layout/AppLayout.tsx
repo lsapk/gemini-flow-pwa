@@ -1,3 +1,5 @@
+import { useQuery } from "@tanstack/react-query";
+import { supabase } from "@/integrations/supabase/client";
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigationType } from "react-router-dom";
 import { useTheme } from "next-themes";
@@ -31,6 +33,17 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
       window.removeEventListener("offline", update);
     };
   }, []);
+  const admin = useQuery({
+    queryKey: ["admin-verification", user?.id],
+    enabled: Boolean(user),
+    staleTime: 60000,
+    retry: 1,
+    queryFn: async () => {
+      const {data,error} = await supabase.functions.invoke("verify-admin", {body:{action:"verify"}});
+      if(error) throw error;
+      return data?.isAdmin === true;
+    },
+  });
   const name =
     user?.user_metadata?.display_name ||
     user?.email?.split("@")[0] ||
@@ -42,7 +55,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
         Aller au contenu
       </a>
       <div className="workspace-rail fixed inset-y-0 left-0 z-30 hidden md:block">
-        <Sidebar preview={preview} />
+        <Sidebar key={user?.id} preview={preview} userId={user?.id} admin={admin.data === true} />
       </div>
       <div className="workspace-column min-w-0">
         <header className="workspace-header flex items-center justify-between gap-2 px-4 sm:px-7">
@@ -120,7 +133,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
           {children}
         </main>
       </div>
-      <MobileDock preview={preview} />
+      <MobileDock preview={preview} admin={admin.data === true} />
     </div>
   );
 }

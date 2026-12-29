@@ -77,8 +77,15 @@ export async function store<T = unknown>(
   return data as T;
 }
 
+export function approvedOrigin(request: Request) {
+  const primary = appOrigin(required("APP_URL"));
+  if (required("SUPABASE_URL").replace(/\/$/, "") === "https://xzgdfetnjnwrberyddmf.supabase.co" &&
+      request.headers.get("Origin") === "https://deepflow-navy.vercel.app") return "https://deepflow-navy.vercel.app";
+  return primary;
+}
+
 export function cors(request: Request): HeadersInit {
-  const origin = appOrigin(required("APP_URL"));
+  const origin = approvedOrigin(request);
   return {
     ...(request.headers.get("Origin") === origin
       ? { "Access-Control-Allow-Origin": origin }
@@ -130,7 +137,7 @@ export async function authenticate(
   db: Admin,
 ): Promise<string> {
   const origin = request.headers.get("Origin");
-  if (origin && origin !== appOrigin(required("APP_URL")))
+  if (origin && origin !== approvedOrigin(request))
     throw new GoogleError(403, "Origine non autorisée.", "forbidden_origin");
   const authorization = request.headers.get("Authorization") || "";
   if (!authorization.startsWith("Bearer "))
@@ -152,7 +159,7 @@ export async function authenticate(
 export async function body(request: Request): Promise<Record<string, unknown>> {
   let text: string;
   try {
-    text = await readText(request, 4096);
+    text = await readText(request, 32 * 1024);
   } catch (error) {
     throw new GoogleError(
       error instanceof HttpError ? error.status : 400,

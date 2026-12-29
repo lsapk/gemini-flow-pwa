@@ -26,7 +26,7 @@ const extraGroups = [
   accountGroup,
 ];
 
-export default function MobileDock({ preview }: { preview: boolean }) {
+export default function MobileDock({ preview, admin }: { preview: boolean; admin: boolean }) {
   const { pathname } = useLocation();
   const home = preview ? { ...homeItem, path: "/preview" } : homeItem;
   const tabs = [home, tasksItem, habitsItem, { ...focusItem, label: "Focus" }];
@@ -50,6 +50,7 @@ export default function MobileDock({ preview }: { preview: boolean }) {
         <SheetContent side="bottom" className="dock-sheet">
           <SheetTitle className="sheet-heading">Tout Deepflow</SheetTitle>
           <SheetDescription className="sr-only">Choisissez une destination.</SheetDescription>
+          {admin && <SheetClose asChild><NavLink className="sheet-link" to="/admin">Administration</NavLink></SheetClose>}
           {extraGroups.map(({ label, items }) => (
             <div key={label} className="mt-4">
               <p className="nav-caption">{label}</p>

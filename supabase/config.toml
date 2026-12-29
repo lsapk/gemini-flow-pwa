@@ -104,3 +104,6 @@ verify_jwt = true
 
 [functions.send-contact]
 verify_jwt = false
+
+[functions.home-planner]
+verify_jwt = true

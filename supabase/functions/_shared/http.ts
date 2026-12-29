@@ -8,6 +8,12 @@ export function requiredEnv(name: string): string {
   return value;
 }
 
+function origins() {
+  const configured = Deno.env.get("ALLOWED_ORIGINS") ?? Deno.env.get("APP_URL") ?? "";
+  return Deno.env.get("SUPABASE_URL")?.replace(/\/$/, "") === "https://xzgdfetnjnwrberyddmf.supabase.co"
+    ? configured + ",https://deepflow-navy.vercel.app" : configured;
+}
+
 export function corsHeaders(req: Request): Headers {
   const headers = new Headers({
     "Vary": "Origin",
@@ -17,7 +23,7 @@ export function corsHeaders(req: Request): Headers {
     "X-Content-Type-Options": "nosniff",
   });
   const origin = req.headers.get("origin");
-  if (origin && allowedOrigin(origin, Deno.env.get("ALLOWED_ORIGINS") ?? "")) headers.set("Access-Control-Allow-Origin", origin);
+  if (origin && allowedOrigin(origin, origins())) headers.set("Access-Control-Allow-Origin", origin);
   return headers;
 }
 
@@ -30,7 +36,7 @@ export function json(req: Request, body: unknown, status = 200): Response {
 export function endpoint(handler: (req: Request) => Promise<Response>): (req: Request) => Promise<Response> {
   return async (req) => {
     try {
-      if (!allowedOrigin(req.headers.get("origin"), Deno.env.get("ALLOWED_ORIGINS") ?? "")) throw new HttpError(403, "Origin not allowed");
+      if (!allowedOrigin(req.headers.get("origin"), origins())) throw new HttpError(403, "Origin not allowed");
       if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders(req) });
       if (req.method !== "POST") throw new HttpError(405, "Method not allowed");
       return await handler(req);

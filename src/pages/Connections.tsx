@@ -229,11 +229,13 @@ export default function Connections() {
     try {
       const outcome = await syncGoogleTasks(direction, selectedList);
       setResult(outcome);
+      if(outcome.interruption) setError(outcome.interruption.message || "Transfert interrompu. Vérifiez la connexion Google.");
       await Promise.all([
         queryClient.invalidateQueries({
           queryKey: ["google-status", user?.id],
         }),
         queryClient.invalidateQueries({ queryKey: ["tasks"] }),
+        queryClient.invalidateQueries({ queryKey: ["overview",user?.id] }),
       ]);
     } catch (problem) {
       setError(errorMessage(problem));
@@ -341,7 +343,7 @@ export default function Connections() {
                     variant={connected ? "secondary" : "outline"}
                     className="rounded-full font-normal"
                   >
-                    {connected ? "Connecté" : "Non connecté"}
+                    {status.data?.needsReconnect ? "À reconnecter" : connected ? "Connecté" : "Non connecté"}
                   </Badge>
                 </div>
                 <p className="mt-1 text-sm text-muted-foreground">
