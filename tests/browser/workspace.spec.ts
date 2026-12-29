@@ -318,6 +318,7 @@ test("all primary screens stay inside the viewport with the new materials", asyn
     "/register",
     "/forgot-password",
     "/update-password",
+    "/legal/notice",
     "/legal/privacy",
     "/legal/terms",
     "/legal/cookies",
@@ -399,4 +400,25 @@ test("explicit AI request spends one displayed credit, no automatic calls", asyn
     page.getByRole("link", { name: "4 crédits disponibles" }),
   ).toBeVisible();
   expect(calls).toBe(1);
+});
+
+test("public legal links, optional nickname and age confirmation", async ({page})=>{
+  await page.goto("/register");
+  await expect(page.getByRole("checkbox",{name:/16 ans/})).not.toBeChecked();
+  await expect(page.getByRole("checkbox",{name:/16 ans/})).toHaveAttribute("required","");
+  await expect(page.locator("#name")).not.toHaveAttribute("required","");
+  await page.goto("/legal/notice");
+  const legal=page.getByRole("navigation",{name:"Informations légales"});
+  await legal.getByRole("link",{name:"Confidentialité"}).click();
+  await expect(page.getByRole("link",{name:/e-mail d’effacement/})).toHaveAttribute("href",/^mailto:/);
+});
+test("day selector stays usable with motion reduced",async({page})=>{
+  await page.emulateMedia({reducedMotion:"reduce"});
+  await page.goto("/preview");
+  const selected=page.locator(".horizon [aria-pressed=true]");
+  const initial=await selected.getAttribute("aria-label");
+  await page.getByRole("button",{name:"Semaine suivante"}).click();
+  await expect(selected).not.toHaveAttribute("aria-label",initial!);
+  await page.locator(".reset-day").click();
+  await expect(selected).toHaveAttribute("aria-label",initial!);
 });

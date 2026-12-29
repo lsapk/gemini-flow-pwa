@@ -15,16 +15,16 @@ const SUPPORT_EMAIL = "deepflow.ia@gmail.com";
 
 const FAQS = [
   {
-    q: "Comment puis-je modifier mon abonnement ?",
-    a: "Rendez-vous dans Réglages → Abonnement. Vous pouvez gérer ou annuler votre abonnement à tout moment via le portail Stripe.",
+    q: "DeepFlow est-il gratuit ?",
+    a: "Oui. Vous pouvez créer votre compte sans carte bancaire. Les demandes d’intelligence artificielle sont limitées par un quota.",
   },
   {
     q: "Mes données sont-elles privées ?",
-    a: "Oui. Vos données sont stockées de façon sécurisée (RLS Supabase) et ne sont jamais partagées. Vous pouvez exporter ou supprimer vos données dans Réglages.",
+    a: "Supabase gère les données de votre compte. Gemini reçoit vos demandes d’IA, et Google Agenda et Tasks sont facultatifs. Consultez la politique de confidentialité dans Paramètres.",
   },
   {
     q: "Comment fonctionnent les crédits IA ?",
-    a: "Chaque action volontaire avec l'IA (chat, analyse, suggestion) consomme un crédit. Les utilisateurs gratuits reçoivent 5 crédits par jour. Les abonnés Pro/Premium ont des limites élevées ou illimitées.",
+    a: "Consultez Mes crédits IA dans Paramètres pour vérifier votre solde et le renouvellement de votre quota.",
   },
   {
     q: "Pourquoi mon habitude ne se coche pas ?",
@@ -32,11 +32,11 @@ const FAQS = [
   },
   {
     q: "L'application fonctionne-t-elle hors ligne ?",
-    a: "Oui, en partie. Les pages déjà visitées restent accessibles et vos modifications sont synchronisées automatiquement à la reconnexion.",
+    a: "Certains fichiers publics sont disponibles hors connexion. Reconnectez-vous pour charger vos données ou enregistrer un changement.",
   },
   {
     q: "Comment supprimer mon compte ?",
-    a: "Réglages → Confidentialité → Supprimer mon compte. Cette action est définitive et conforme RGPD.",
+    a: "Dans Paramètres, ouvrez Demander la suppression de mon compte. Envoyez ensuite l’e-mail proposé depuis l’adresse de votre compte.",
   },
 ];
 
@@ -79,7 +79,7 @@ export default function Support() {
           <div className="flex-1 min-w-0">
             <h2 className="font-semibold mb-1">Nous contacter</h2>
             <p className="text-sm text-muted-foreground mb-3">
-              Réponse sous 24-48h ouvrées.
+              Indiquez la page concernée et le problème rencontré.
             </p>
             <div className="flex flex-wrap gap-2">
               <Button asChild variant="default" size="sm">

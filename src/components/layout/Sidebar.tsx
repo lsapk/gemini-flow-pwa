@@ -1,3 +1,4 @@
+import { motion, useReducedMotion } from "framer-motion";
 import { useRef, useState } from "react";
 import { Link, NavLink, useLocation } from "react-router-dom";
 import { ChevronDown, Settings2, ShieldCheck } from "lucide-react";
@@ -20,6 +21,7 @@ export function Brand({ small = false }: { small?: boolean }) {
 }
 
 export default function Sidebar({ preview, admin, userId }: { preview: boolean; admin: boolean; userId?: string }) {
+  const reduced = useReducedMotion();
   const { pathname } = useLocation();
   const home = preview ? "/preview" : homeItem.path;
   const key = "deepflow.navigation." + (userId || "preview");
@@ -31,10 +33,11 @@ export default function Sidebar({ preview, admin, userId }: { preview: boolean; 
   });
   const pointer = useRef<{id:number; y:number; moving:boolean} | null>(null);
   const swallowClick = useRef(false);
+  const [edge, setEdge] = useState(0);
   const [drag, setDrag] = useState("");
   const endDrag = () => {
     pointer.current = null;
-    setDrag(""); setOver("");
+    setDrag(""); setOver(""); setEdge(0);
   };
   const targetAt = (x:number,y:number) =>
     document.elementFromPoint(x,y)?.closest<HTMLElement>("[data-move-path]")?.dataset.movePath;
@@ -64,6 +67,7 @@ export default function Sidebar({ preview, admin, userId }: { preview: boolean; 
         draggable={false}
         data-move-path={items === links ? path : undefined}
         data-moving={drag === path}
+        style={drag === path && edge ? {transform:"translateY("+edge+"px)"}:undefined}
         onPointerDown={e=>{
           swallowClick.current=false;
           if(items !== links || e.button !== 0 || !e.isPrimary || e.pointerType === "touch") return;
@@ -79,6 +83,11 @@ export default function Sidebar({ preview, admin, userId }: { preview: boolean; 
           const nav=e.currentTarget.closest("nav");
           if(nav && e.clientY<45) nav.scrollTop-=14;
           if(nav && e.clientY>window.innerHeight-45) nav.scrollTop+=14;
+          if(nav && !reduced) {
+            const bounds=nav.getBoundingClientRect();
+            const distance=Math.min(0,e.clientY-bounds.top)+Math.max(0,e.clientY-bounds.bottom);
+            setEdge(10*Math.tanh(distance/65));
+          }
           setOver(targetAt(e.clientX,e.clientY)||"");
         }}
         onPointerUp={e=>{
@@ -106,6 +115,7 @@ export default function Sidebar({ preview, admin, userId }: { preview: boolean; 
         title={items === links ? label + " · Glisser ou Alt + ↑ / ↓" : label}
         className={({ isActive }) => cn("sidebar-link", isActive && "sidebar-link-active")}
       >
+        {(pathname === path || (preview && path === homeItem.path)) && <motion.span aria-hidden className="rail-selection" layoutId={reduced?undefined:"active-page"} transition={{type:"tween",duration:reduced?0:0.22,ease:"easeInOut"}}/>}
         <Icon size={18} strokeWidth={1.8} aria-hidden="true" />
         <span className="sidebar-link-label">{label}</span>
       </NavLink>

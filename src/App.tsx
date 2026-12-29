@@ -28,6 +28,7 @@ const Admin = lazy(() => import("@/pages/Admin"));
 const Developers = lazy(() => import("@/pages/Developers"));
 const Support = lazy(() => import("@/pages/Support"));
 const OAuthConsent = lazy(() => import("@/pages/OAuthConsent"));
+const Notice = lazy(() => import("@/pages/legal/Notice"));
 const Privacy = lazy(() => import("@/pages/legal/Privacy"));
 const Terms = lazy(() => import("@/pages/legal/Terms"));
 const Cookies = lazy(() => import("@/pages/legal/Cookies"));
@@ -115,7 +116,7 @@ export default function App() {
   return (
     <ErrorBoundary>
       <QueryClientProvider client={queryClient}>
-        <MotionConfig reducedMotion="user">
+        <MotionConfig reducedMotion="user" transition={{ type: "tween", duration: 0.2, ease: "easeInOut" }}>
           <ThemeProvider attribute="class" defaultTheme="dark" enableSystem>
             <TooltipProvider>
               <Toaster />
@@ -132,6 +133,7 @@ export default function App() {
                         path="/reset-password"
                         element={<UpdatePassword />}
                       />
+                      <Route path="/legal/notice" element={<Notice />} />
                       <Route path="/legal/privacy" element={<Privacy />} />
                       <Route path="/legal/terms" element={<Terms />} />
                       <Route path="/legal/cookies" element={<Cookies />} />

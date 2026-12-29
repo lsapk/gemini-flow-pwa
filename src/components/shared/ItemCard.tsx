@@ -106,7 +106,7 @@ export function ItemCard({
         scale: isDragging ? 1.02 : 1,
       }}
       exit={{ opacity: 0, y: -8 }}
-      transition={{ type: "spring", stiffness: 400, damping: 30 }}
+      transition={{ type: "tween", duration: 0.2, ease: "easeOut" }}
       className={cn("group", isDragging && "z-50", className)}
     >
       <Card

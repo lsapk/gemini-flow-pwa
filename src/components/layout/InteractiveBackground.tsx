@@ -1,14 +1,13 @@
 
 import React, { useEffect } from 'react';
-import { motion, useSpring, useMotionValue, useTransform } from 'framer-motion';
+import { motion, useMotionValue, useTransform } from 'framer-motion';
 
 const InteractiveBackground: React.FC = () => {
   const mouseX = useMotionValue(0);
   const mouseY = useMotionValue(0);
 
-  const springConfig = { damping: 25, stiffness: 150 };
-  const dx = useSpring(mouseX, springConfig);
-  const dy = useSpring(mouseY, springConfig);
+  const dx = mouseX;
+  const dy = mouseY;
 
 
   const x1 = useTransform(dx, (v) => v * 60);

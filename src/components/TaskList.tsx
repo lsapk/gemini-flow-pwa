@@ -36,7 +36,7 @@ export default function TaskList({
 
   return (
     <ul className="panel divide-y" aria-label="Liste des tâches">
-      {tasks.map((task) => {
+      {tasks.map((task,index) => {
         const children = subtasks[task.id] ?? [];
         const expanded = expandedTasks.has(task.id);
         const date = describeTaskDate(task.due_date, today);
@@ -44,7 +44,7 @@ export default function TaskList({
         const checkLabel = (task.completed ? "Rouvrir : " : "Terminer : ") + task.title;
 
         return (
-          <li key={task.id} className="task-row">
+          <li key={task.id} className="task-row" style={{animationDelay:Math.min(index,6)*30+"ms"}}>
             <label className="task-checkbox" title={checkLabel}>
               <Checkbox checked={task.completed} disabled={busy} onCheckedChange={() => onToggleComplete(task.id, task.completed)} />
               <span className="sr-only">{checkLabel}</span>

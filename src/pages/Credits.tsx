@@ -126,10 +126,9 @@ export default function Credits() {
           </p>
         </section>
         <section className="panel p-6">
-          <h2 className="text-sm font-semibold">Votre abonnement</h2>
+          <h2 className="text-sm font-semibold">Votre accès</h2>
           <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
-            Les droits payants sont activés après vérification du paiement par
-            Stripe. Consultez votre abonnement depuis les paramètres.
+            DeepFlow est gratuit. Les crédits indiquent combien de demandes IA restent disponibles.
           </p>
           <Link
             to="/settings"

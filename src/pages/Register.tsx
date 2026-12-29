@@ -70,14 +70,13 @@ export default function Register() {
       ) : (
         <form onSubmit={submit} className="space-y-5">
           <div className="space-y-2">
-            <Label htmlFor="name">Votre prénom ou pseudonyme</Label>
+            <Label htmlFor="name">Prénom ou pseudonyme (facultatif)</Label>
             <Input
               id="name"
               name="name"
               autoComplete="nickname"
               minLength={2}
               maxLength={80}
-              required
               disabled={busy}
             />
           </div>
@@ -110,6 +109,11 @@ export default function Register() {
               Au moins 12 caractères. Une phrase longue fonctionne très bien.
             </p>
           </div>
+          <label className="flex items-start gap-3 text-sm leading-relaxed">
+            <input className="mt-1 h-4 w-4 shrink-0" type="checkbox" required disabled={busy}/>
+            <span>Je confirme avoir au moins 16 ans et j’accepte les <Link target="_blank" rel="noopener" className="underline" to="/legal/terms">conditions d’utilisation</Link>.</span>
+          </label>
+          <p className="text-sm text-muted-foreground">L’adresse e-mail sert à gérer votre compte. <Link target="_blank" rel="noopener" className="underline" to="/legal/privacy">Utilisation de vos données</Link></p>
           {error && (
             <p role="alert" className="text-sm text-destructive">
               {error}
@@ -126,17 +130,7 @@ export default function Register() {
           </Button>
         </form>
       )}
-      <p className="mt-6 text-xs leading-relaxed text-muted-foreground">
-        Consultez les{" "}
-        <Link to="/legal/terms" className="underline">
-          conditions d’utilisation
-        </Link>{" "}
-        et notre{" "}
-        <Link to="/legal/privacy" className="underline">
-          politique de confidentialité
-        </Link>{" "}
-        avant de créer votre compte.
-      </p>
+
       <p className="mt-9 border-t pt-6 text-sm text-muted-foreground">
         Déjà un compte ?{" "}
         <Link to="/login" className="font-medium text-primary">

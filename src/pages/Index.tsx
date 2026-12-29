@@ -1,3 +1,4 @@
+import { LegalLinks } from "./legal/LegalPage";
 import { Link, Navigate } from "react-router-dom";
 import {
   ArrowRight,
@@ -188,15 +189,7 @@ export default function Index() {
       <footer className="border-t">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-5 py-7 text-xs text-muted-foreground md:px-9">
           <span>© {new Date().getFullYear()} Deepflow</span>
-          <span>Votre rythme. Vos priorités. Votre espace.</span>
-          <nav aria-label="Informations légales" className="flex gap-4">
-            <Link to="/legal/privacy" className="hover:text-primary">
-              Confidentialité
-            </Link>
-            <Link to="/legal/terms" className="hover:text-primary">
-              Conditions
-            </Link>
-          </nav>
+          <LegalLinks/>
           <Link to="/login" className="hover:text-primary">
             Ouvrir mon espace ↗
           </Link>

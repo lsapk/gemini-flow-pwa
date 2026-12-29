@@ -40,7 +40,7 @@ export function CheckCircle({
       disabled={disabled}
       onClick={onChange}
       className={cn(
-        "relative rounded-full border-2 transition-all duration-200 flex items-center justify-center focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-primary/40 active:scale-90",
+        "relative rounded-full border-2 transition-all duration-200 flex items-center justify-center focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-primary/40 active:scale-[0.97]",
         sizeClasses[size],
         {
           "border-muted-foreground/20 hover:border-muted-foreground/40 bg-transparent":
@@ -61,7 +61,7 @@ export function CheckCircle({
             initial={{ scale: 0, opacity: 0 }}
             animate={{ scale: 1, opacity: 1 }}
             exit={{ scale: 0, opacity: 0 }}
-            transition={{ type: "spring", stiffness: 400, damping: 25 }}
+            transition={{ type: "tween", duration: 0.2, ease: "easeOut" }}
             className="flex items-center justify-center"
           >
             <Check

@@ -1,3 +1,4 @@
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useEffect, useRef, useState } from "react";
@@ -11,6 +12,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { workspaceTitles } from "./navigation";
 
 export default function AppLayout({ children }: { children: React.ReactNode }) {
+  const reduced = useReducedMotion();
   const [online, setOnline] = useState(navigator.onLine);
   const { user } = useAuth();
   const { resolvedTheme, setTheme } = useTheme();
@@ -92,11 +94,17 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
                 setTheme(resolvedTheme === "dark" ? "light" : "dark")
               }
             >
-              {resolvedTheme === "dark" ? (
-                <Sun size={17} />
-              ) : (
-                <Moon size={17} />
-              )}
+              <span className="theme-icon">
+                <AnimatePresence initial={false}>
+                  <motion.span key={resolvedTheme}
+                    initial={reduced?false:{opacity:0,filter:"blur(2px)"}}
+                    animate={{opacity:1,filter:"blur(0px)"}}
+                    exit={{opacity:0,filter:reduced?"none":"blur(2px)",transition:{duration:reduced?0:0.16}}}
+                    transition={{type:"tween",duration:reduced?0:0.2,ease:"easeOut"}}>
+                    {resolvedTheme === "dark" ? <Sun size={17}/> : <Moon size={17}/>}
+                  </motion.span>
+                </AnimatePresence>
+              </span>
             </Button>
             {!preview && user ? (
               <Link

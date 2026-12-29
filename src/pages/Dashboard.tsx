@@ -1,3 +1,4 @@
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import HomeAgent from "@/components/HomeAgent";
 import { useState } from "react";
 import { Link } from "react-router-dom";
@@ -62,8 +63,14 @@ export function DashboardView({
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const selected = picked || today;
-  const offset = (days: number) => {
-    const date = new Date(selected + "T12:00:00Z");
+  const reduced = useReducedMotion();
+  const [anchor, setAnchor] = useState(today);
+  function shiftWeek(delta: number) {
+    setAnchor(offset(delta,anchor));
+    pick(offset(delta));
+  }
+  const offset = (days: number, base = selected) => {
+    const date = new Date(base + "T12:00:00Z");
     date.setUTCDate(date.getUTCDate() + days);
     return parisDateKey(date);
   };
@@ -74,7 +81,7 @@ export function DashboardView({
   const first = active[0] ?? remaining[0];
   const done = daily.length - active.length;
   const percent = daily.length ? Math.round(done / daily.length * 100) : 0;
-  const days = Array.from({length: 15}, (_, i) => offset(i - 3));
+  const days = Array.from({length: 15}, (_, i) => offset(i - 3,anchor));
   const shortDay = new Intl.DateTimeFormat("fr-FR", { weekday: "short", timeZone: "Europe/Paris" });
   const caption = selected === today ? "Aujourd’hui" : dateLabel.format(new Date(selected));
   const submit = async (event: React.FormEvent) => {
@@ -99,14 +106,18 @@ export function DashboardView({
           disabled={busy} maxLength={200} required placeholder={selected === today ? "Que veux-tu faire aujourd’hui ?" : "Prévoir une tâche pour le " + caption} />
         <button disabled={busy || !draft.trim()}>{busy ? "Ajout…" : "Ajouter"}</button>
       </form>}
-      {!preview && <nav aria-label="Raccourcis" className="flow-links"><Link to="/calendar">Calendrier</Link><Link to="/habits">Habitudes</Link><Link to="/student">Études</Link></nav>}
+      {!preview && <nav aria-label="Raccourcis" className="flow-links compact-shortcuts"><Link to="/calendar">Calendrier</Link><Link to="/habits">Habitudes</Link><Link to="/student">Études</Link></nav>}
       {preview && <small>Aperçu interactif · Les exemples sont réinitialisés au rechargement.</small>}
     </header>
     <div className="polar-space" />
     <div className="widgets">
       <section className="ice agenda">
-        <h2><Link to="/tasks">{caption} <ArrowUpRight size={14}/></Link><small>{done} / {daily.length}</small></h2>
-        <div className="entries">
+        <h2 aria-live="polite"><Link to="/tasks" aria-label={caption}><span className="day-fade"><AnimatePresence initial={false}>
+            <motion.span key={selected} initial={{opacity:reduced?1:0}} animate={{opacity:1}}
+              transition={{type:"tween",duration:reduced?0:0.2,ease:"easeOut"}}
+              exit={{opacity:0,transition:{duration:reduced?0:0.16}}}>{caption}</motion.span>
+          </AnimatePresence></span> <ArrowUpRight size={14}/></Link><small>{done} / {daily.length}</small></h2>
+        <div className="entries" key={selected}>
           {[...active, ...daily.filter(t => t.completed), ...remaining].map(task =>
             <button type="button" key={task.id} disabled={task.completed || !!savingTaskId}
               aria-label={(task.completed ? "Terminée : " : "Terminer : ") + task.title}
@@ -138,7 +149,7 @@ export function DashboardView({
       <section className="ice balance">
         <div>
           <h2>Progression</h2>
-          <p>{active.length} à faire</p>
+          <p>{active.length} à faire ce jour</p>
           <Link to="/habits"><CircleCheck size={15}/> {data.habitCount} habitude{data.habitCount !== 1 && "s"}</Link>
         </div>
         <div className="orbit" style={{background: "conic-gradient(#84ffdb " + percent + "%, #ffffff24 0)"}}>
@@ -147,14 +158,15 @@ export function DashboardView({
       </section>
     </div>
     <nav className="ice horizon" aria-label="Planifier par jour">
-      <button aria-label="Semaine précédente" onClick={()=>pick(offset(-7))}><ChevronLeft size={17}/></button>
+      <button aria-label="Semaine précédente" onClick={()=>shiftWeek(-7)}><ChevronLeft size={17}/></button>
       {days.map(day => <button key={day} aria-label={dateLabel.format(new Date(day))}
         aria-pressed={day === selected} data-today={day === today} onClick={()=>pick(day)}>
+        {day===selected && <motion.span className="selected-date" aria-hidden layoutId={reduced ? undefined : "dashboard-day"} transition={{type:"tween",duration:reduced?0:0.22,ease:"easeInOut"}}/>}
         {shortDay.format(new Date(day)).replace(".","")}<b>{Number(day.slice(-2))}</b>
         <i>{data.tasks.some(t=>taskDateKey(t.due_date)===day && !t.completed) ? "•" : ""}</i>
       </button>)}
-      <button aria-label="Semaine suivante" onClick={()=>pick(offset(7))}><ChevronRight size={17}/></button>
-      {selected !== today && <button className="reset-day" onClick={()=>pick(null)}>Aujourd’hui</button>}
+      <button aria-label="Semaine suivante" onClick={()=>shiftWeek(7)}><ChevronRight size={17}/></button>
+      {(selected !== today || anchor !== today) && <button className="reset-day" onClick={()=>{pick(null);setAnchor(today)}}>Aujourd’hui</button>}
     </nav>
   </div>;
 }

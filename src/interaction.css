@@ -1,0 +1,116 @@
+/* Documents and account controls */
+.legal-paper {padding:clamp(22px,5vw,56px);background:hsl(var(--card));border-radius:26px;overflow-wrap:anywhere}
+.legal-paper h1 {margin:24px 0 16px;font-size:clamp(30px,5vw,48px);font-weight:550;letter-spacing:-.045em;line-height:1.13}
+.legal-links {display:flex;flex-wrap:wrap;gap:4px 18px;font-size:14px;align-items:center}
+.legal-links a {display:inline-flex;align-items:center;min-height:42px}
+.legal-links a[aria-current],.legal-links a:hover,.legal-paper a:not(.legal-links a),.rights-disclosure a {text-decoration:underline;text-underline-offset:4px;color:hsl(var(--primary))}
+.legal-paper .legal-links {padding-bottom:12px;border-bottom:1px solid hsl(var(--border))}
+.legal-body {font-size:16px;line-height:1.75;margin-top:24px}
+.legal-body h2 {margin-top:30px;font-weight:600;font-size:20px;letter-spacing:-.02em}
+.legal-body p,.rights-disclosure p {margin:10px 0}
+.legal-paper footer,.rights-disclosure {font-size:14px;border-top:1px solid hsl(var(--border));padding-top:18px;margin-top:24px}
+.rights-disclosure {margin-bottom:14px}
+.rights-disclosure summary,.agent-sharing summary {cursor:pointer;font-weight:500;min-height:32px}
+.settings-view {margin-inline:auto}
+.settings-view .panel {background:hsl(var(--card)/.95)}
+@media(min-width:850px){
+  .settings-view {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+  .settings-view>* {grid-column:1/-1;margin:0!important}
+  .settings-view>section:nth-of-type(2),.settings-view>section:nth-of-type(3){grid-column:auto}
+  .settings-view>button {justify-self:start}
+}
+:where(a,button,summary,input,textarea,select,[tabindex]):focus-visible {
+  outline:3px solid #fff;outline-offset:3px;box-shadow:0 0 0 6px #135a53;
+}
+.app-shell:has(.polar)::after {
+  background:linear-gradient(90deg,#03132199,transparent 65%),linear-gradient(#04131955,transparent 45%,#01111a55);
+}
+.app-shell:not(:has(.polar)) .workspace-header .flow-home {color:hsl(var(--foreground))}
+.polar .ice {background-color:rgb(3 19 29 / .70)}
+.polar .capture {background-color:rgb(5 25 33 / .73)}
+.gemini-mark {display:inline-flex;align-items:center;gap:6px;color:#b1ffe6;font-size:14px;font-weight:600;white-space:nowrap}
+.gemini-mark b {font-weight:600;font-size:10px;letter-spacing:.06em;border:1px solid #b1ffe666;padding:1px 4px;border-radius:6px}
+.agent-options {align-items:baseline;color:#fff;gap:6px 15px}
+.agent-sharing {min-width:0;max-width:100%}
+.agent-sharing[open] {width:100%;padding:12px 16px;border:1px solid #ffffff38;background:#061b29eb;border-radius:16px}
+.agent-sharing p {margin-top:8px;font-size:13px!important}
+.agent-options a {color:#dcfff8}
+.agent-options a:hover,.flow-links a:hover {color:#fff}
+.polar .compact-shortcuts {display:flex;flex-wrap:wrap;margin:0 12px;gap:6px 18px;font-size:13px}
+.polar .compact-shortcuts a {display:inline-flex;align-items:center;min-height:32px}
+@media(max-width:767px){
+  .polar .compact-shortcuts {display:flex;margin-top:0}
+  .agent .capture {display:grid;grid-template-columns:minmax(0,1fr) auto auto;border-radius:21px;padding:10px 12px;gap:5px 10px}
+  .agent .capture .gemini-mark {grid-column:1/-1}
+  .agent .capture input {min-width:0;width:100%;font-size:16px}
+  .agent .capture input::placeholder {font-size:14px}
+  .agent .capture button {padding:9px 12px}
+  .agent-options {margin:10px 5px}
+  .agent-options a {min-height:32px}
+}
+.day-fade,.day-fade>span,.theme-icon,.theme-icon>span {display:grid;place-items:center}
+.day-fade>span,.theme-icon>span {grid-area:1/1}
+.day-fade {display:inline-grid;justify-items:start}
+.day-fade>span {justify-self:start}
+.app-shell .settings-view .material-button {white-space:normal;height:auto;min-height:42px}
+.app-shell .settings-view>section {min-width:0;overflow-wrap:anywhere}
+:root:not(.dark) .app-shell .polar .ice {background-color:#183041cf}
+:root:not(.dark) .app-shell:has(.polar) .workspace-header a {color:white}
+.polar header>p,.polar header>h1,.polar>header>small,.agent-options,.compact-shortcuts {text-shadow:0 1px 5px #000}
+@media(max-width:460px){.settings-view .panel{padding:18px}.settings-view>section>div.flex {gap:8px}}
+
+.horizon button,.app-shell .deepflow-sidebar .sidebar-link {position:relative;isolation:isolate}
+.app-shell .deepflow-sidebar .sidebar-link[aria-current=page],.horizon button[aria-pressed=true] {
+  background:transparent;box-shadow:none;border-color:transparent;backdrop-filter:none;
+}
+.rail-selection,.selected-date {
+  position:absolute;inset:0;pointer-events:none;z-index:-1;
+  background:linear-gradient(145deg,#b2ffe838,#94d7ef1c);border-radius:inherit;
+  box-shadow:inset 0 1px 1px #ffffff57,inset 0 0 0 1px #ffffff36;
+}
+.rail-selection {background-color:#0d2f3f99}
+.horizon button[aria-pressed=true] {font-weight:700}
+.app-shell .deepflow-sidebar a[data-move-path] {transition:transform 170ms ease-in-out,opacity 150ms ease-out}
+.app-shell .deepflow-sidebar a[data-moving=true] {transition:none}
+.app-shell .deepflow-sidebar a[data-drop=true] {box-shadow:inset 0 3px #98ffde}
+.app-shell .deepflow-sidebar a[data-drop=true]::after {
+  content:"";position:absolute;top:-2px;left:8%;width:84%;height:4px;border-radius:4px;background:#a4ffe2;
+}
+@keyframes reveal-card {
+  0% {opacity:0;transform:translate3d(-4px,12px,0) scale(.986)}
+  60% {opacity:1;transform:translate3d(0,3px,0) scale(.998)}
+  100% {opacity:1;transform:none}
+}
+@keyframes reveal-row {from {opacity:0;transform:translateY(4px)} to {opacity:1;transform:none}}
+@keyframes menu-in {from {opacity:0;transform:scale(.95)} to {opacity:1;transform:scale(1)}}
+@keyframes menu-out {from {opacity:1;transform:scale(1)} to {opacity:0;transform:scale(.95)}}
+@keyframes acknowledge {0%,100% {scale:1} 45% {scale:1.1}}
+@keyframes drag-mark {from {transform:scaleX(1.12)} to {transform:scaleX(1)}}
+@media(prefers-reduced-motion:no-preference) {
+  :is(button,[role=button],a.mint):not(:disabled) {transition-property:color,background-color,border-color,box-shadow,scale;transition-timing-function:ease-in-out;transition-duration:130ms}
+  :is(button,[role=button],a.mint):not(:disabled):active {scale:.97}
+  .material-button:not(:disabled):active,.dock-item:active,button[class*="active:scale-"]:active {transform:none!important;scale:.97}
+  [data-radix-popper-content-wrapper] [data-side][data-state] {
+    transform-origin:var(--radix-popper-transform-origin,center);
+    animation:menu-in 200ms ease-out both;
+  }
+  [data-radix-popper-content-wrapper] [data-side][data-state=closed] {animation:menu-out 160ms ease-in both}
+  .material-dialog[data-state=open] {animation-duration:250ms;animation-timing-function:ease-out}
+  .material-dialog[data-state=closed] {animation-duration:200ms;animation-timing-function:ease-in}
+  .widgets>section,.proposal,.legal-paper,.rights-disclosure[open]>p,.agent-sharing[open]>label {animation:reveal-card 300ms ease-out backwards}
+  .task-row,.entries>button,.workspace-account[open] a {animation:reveal-row 190ms ease-out backwards}
+  :is(.entries,.workspace-account)>:nth-child(2) {animation-delay:30ms}
+  :is(.entries,.workspace-account)>:nth-child(3) {animation-delay:60ms}
+  :is(.entries,.workspace-account)>:nth-child(4) {animation-delay:90ms}
+  :is(.entries,.workspace-account)>:nth-child(5) {animation-delay:120ms}
+  :is(.entries,.workspace-account)>:nth-child(n+6) {animation-delay:150ms}
+  .agent-item[data-complete=true]>svg,[data-sonner-toast][data-type=success] [data-icon] {animation:acknowledge 260ms ease-in-out}
+  .deepflow-sidebar a[data-drop=true]::after {animation:drag-mark 155ms ease-out}
+}
+@media(prefers-reduced-motion:reduce) {
+  *,*::before,*::after {animation-delay:0ms!important;transition-delay:0ms!important;scroll-behavior:auto!important}
+  .dock-item:active,.material-button:active,button:active {transform:none!important;scale:1!important}
+}
+@media(prefers-reduced-transparency:reduce) {
+  .app-shell .polar .ice,.app-shell .deepflow-sidebar,.app-shell .mobile-dock {background:#0b1a26}
+}

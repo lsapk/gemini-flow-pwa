@@ -97,6 +97,8 @@ export default function AIAssistant() {
       );
       setInput(text);
     } finally {
+      setIncludeJournal(false);
+      setPersonalize(false);
       locked.current = false;
       setBusy(false);
       await client.invalidateQueries({ queryKey: ["ai-usage", user?.id] });
@@ -111,7 +113,7 @@ export default function AIAssistant() {
             Votre assistant<span className="text-primary">.</span>
           </h1>
           <p className="mt-2 text-sm text-muted-foreground">
-            Des idées concrètes pour trouver votre prochain pas.
+            Vous échangez avec Gemini, une IA. Vérifiez ses réponses et évitez les informations sensibles.
           </p>
         </div>
         <Link

@@ -42,7 +42,7 @@ export default function HomeAgent({userId,day}:{userId:string;day:string}) {
       save({summary:parsed.summary, actions:parsed.actions.map(a=>({...a,id:crypto.randomUUID(),selected:a.type!=="event",done:false}))});
       setMessage("");
     } catch {setError("Réponse inexploitable. Essaie une demande plus précise.");}
-    finally {setBusy("");void client.invalidateQueries({queryKey:["ai-usage",userId]});}
+    finally {setPersonal(false);setBusy("");void client.invalidateQueries({queryKey:["ai-usage",userId]});}
   }
   async function apply() {
     if(!plan || busy || !pending.length) return;
@@ -74,15 +74,18 @@ export default function HomeAgent({userId,day}:{userId:string;day:string}) {
   }
   return <div className="agent">
     <form className="ice capture" onSubmit={ask}>
-      <Sparkles size={20} aria-hidden />
-      <input aria-label="Demander à Gemini" placeholder="Demande à Gemini un plan, une tâche, une habitude…" value={message} maxLength={2500} onChange={e=>setMessage(e.target.value)} disabled={!!busy}/>
+      <span className="gemini-mark"><Sparkles size={18} aria-hidden /> Gemini <b>IA</b></span>
+      <input aria-label="Demander à Gemini" placeholder="Que veux-tu organiser ?" value={message} maxLength={2500} onChange={e=>setMessage(e.target.value)} disabled={!!busy}/>
       <Link to="/tasks?new=1" aria-label="Nouvelle tâche" title="Créer une tâche sans IA"><Plus size={19}/></Link>
       <button disabled={!!busy || !message.trim()}>{busy==="ask"?"Réflexion…":"Envoyer"}</button>
     </form>
     <div className="agent-options">
-      <label title="Partager avec Gemini les 30 derniers éléments de chaque catégorie, hors journal et Google">
-        <input type="checkbox" checked={personal} onChange={e=>setPersonal(e.target.checked)}/> Inclure tâches, objectifs, habitudes et sessions Focus
-      </label>
+      <details className="agent-sharing">
+        <summary>{personal ? "Contexte activé pour cet envoi" : "Personnaliser la réponse"}</summary>
+        <label><input type="checkbox" checked={personal} disabled={!!busy} onChange={e=>setPersonal(e.target.checked)}/>
+          Joindre à cette demande jusqu’à 30 éléments par catégorie (tâches, objectifs, habitudes, sessions Focus).</label>
+        <p>Ton message est envoyé à Gemini. Les options de contexte excluent le journal. <Link to="/legal/privacy">Confidentialité</Link></p>
+      </details>
       <Link to="/connections">{google.data?.needsReconnect?"Reconnecter Google":google.isError?"Vérifier Google":"Agenda et Tasks"}</Link>
     </div>
     {error && <p role="alert" className="ice agent-error">{error}</p>}
@@ -90,7 +93,7 @@ export default function HomeAgent({userId,day}:{userId:string;day:string}) {
       <button className="agent-close" disabled={!!busy} aria-label="Fermer le plan" onClick={()=>{save(null);setError("");}}><X size={18}/></button>
       <h2>Gemini · {plan.actions.length?"Plan proposé":"Réponse"}</h2>
       <p>{plan.summary}</p>
-      {plan.actions.map(item=><div className="agent-item" key={item.id}>
+      {plan.actions.map(item=><div className="agent-item" key={item.id} data-complete={item.done}>
         {item.done?<Check size={18} aria-label="Enregistré"/>:item.type!=="focus" &&
           <input aria-label={"Sélectionner "+item.title} type="checkbox" disabled={!!busy || (item.type==="event"&&!hasGoogle)}
             checked={item.selected} onChange={()=>save({...plan,actions:plan.actions.map(a=>a.id===item.id?{...a,selected:!a.selected}:a)})}/>}

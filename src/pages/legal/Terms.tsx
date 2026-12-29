@@ -1,108 +1,19 @@
-import React from "react";
 import { Link } from "react-router-dom";
-import { ArrowLeft, FileText } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import LegalPage,{contact} from "./LegalPage";
 
-export default function Terms() {
-  return (
-    <div className="reading-scene min-h-dvh">
-      <header className="reading-header glass-material">
-        <div className="container mx-auto px-4 py-4 flex items-center justify-between">
-          <Link to="/" className="flex items-center gap-2 text-primary hover:opacity-80 transition-opacity">
-            <ArrowLeft className="w-5 h-5" />
-            <span className="font-medium">Retour</span>
-          </Link>
-          <div className="flex items-center gap-2">
-            <FileText className="w-5 h-5 text-primary" />
-            <span className="font-heading font-bold">DeepFlow</span>
-          </div>
-        </div>
-      </header>
-
-      <main className="container mx-auto px-4 py-12 max-w-4xl">
-        <div className="reading-card panel">
-          <h1 className="page-title mb-3">Conditions d'Utilisation</h1>
-          <p className="text-muted-foreground mb-8">Dernière mise à jour : 4 novembre 2026</p>
-
-          <div className="prose prose-neutral dark:prose-invert max-w-none space-y-8">
-            <section>
-              <h2 className="text-2xl font-bold mb-4">1. Acceptation des conditions</h2>
-              <p className="text-muted-foreground leading-relaxed">
-                En accédant et en utilisant DeepFlow, vous acceptez d'être lié par ces conditions d'utilisation. Si vous n'acceptez pas ces conditions, veuillez ne pas utiliser notre service.
-              </p>
-            </section>
-
-            <section>
-              <h2 className="text-2xl font-bold mb-4">2. Description du service</h2>
-              <p className="text-muted-foreground leading-relaxed">
-                DeepFlow est une application de productivité augmentée par l'intelligence artificielle. Elle offre des fonctionnalités de gestion de tâches, suivi d'habitudes, sessions de focus, journaling et insights IA pour améliorer votre productivité quotidienne.
-              </p>
-            </section>
-
-            <section>
-              <h2 className="text-2xl font-bold mb-4">3. Inscription et compte</h2>
-              <ul className="list-disc list-inside space-y-2 text-muted-foreground">
-                <li>Vous devez fournir des informations exactes lors de l'inscription</li>
-                <li>Vous êtes responsable de la confidentialité de votre mot de passe</li>
-                <li>Vous devez avoir au moins 16 ans pour utiliser le service</li>
-                <li>Un compte par personne est autorisé</li>
-              </ul>
-            </section>
-
-            <section>
-              <h2 className="text-2xl font-bold mb-4">4. Utilisation acceptable</h2>
-              <p className="text-muted-foreground leading-relaxed mb-4">Vous vous engagez à ne pas :</p>
-              <ul className="list-disc list-inside space-y-2 text-muted-foreground">
-                <li>Utiliser le service à des fins illégales</li>
-                <li>Tenter de compromettre la sécurité du service</li>
-                <li>Partager votre compte avec des tiers</li>
-                <li>Utiliser des robots ou scripts automatisés</li>
-                <li>Revendre ou redistribuer le service</li>
-              </ul>
-            </section>
-
-            <section>
-              <h2 className="text-2xl font-bold mb-4">5. Abonnements et paiements</h2>
-              <p className="text-muted-foreground leading-relaxed">
-                Deepflow propose un accès gratuit et des formules payantes lorsqu’elles sont disponibles. Le prix et les conditions sont présentés avant confirmation dans le parcours de paiement Stripe. Les droits et quotas IA sont vérifiés côté serveur. Le portail d’abonnement permet de gérer un abonnement Stripe associé au compte.
-              </p>
-            </section>
-
-            <section>
-              <h2 className="text-2xl font-bold mb-4">6. Propriété intellectuelle</h2>
-              <p className="text-muted-foreground leading-relaxed">
-                Tout le contenu de DeepFlow (code, design, textes, images) est protégé par les droits d'auteur. Vous conservez la propriété de vos données personnelles et du contenu que vous créez.
-              </p>
-            </section>
-
-            <section>
-              <h2 className="text-2xl font-bold mb-4">7. Limitation de responsabilité</h2>
-              <p className="text-muted-foreground leading-relaxed">
-                DeepFlow est fourni "tel quel". Nous ne garantissons pas que le service sera ininterrompu ou sans erreur. Nous ne sommes pas responsables des pertes indirectes résultant de l'utilisation du service.
-              </p>
-            </section>
-
-            <section>
-              <h2 className="text-2xl font-bold mb-4">8. Résiliation et suppression de compte</h2>
-              <p className="text-muted-foreground leading-relaxed">
-                Vous pouvez exporter vos données depuis Paramètres et Espace étudiant, puis demander la suppression de votre compte à <a href="mailto:deepflow.ia@gmail.com" className="text-primary underline">deepflow.ia@gmail.com</a>. La déconnexion Google révoque l’accès de Deepflow ; elle ne supprime pas les événements et tâches déjà transférés.
-              </p>
-            </section>
-
-            <section>
-              <h2 className="text-2xl font-bold mb-4">9. Droit applicable</h2>
-              <p className="text-muted-foreground leading-relaxed">
-                Ces conditions sont régies par le droit français. Tout litige sera soumis aux tribunaux compétents de Paris, France.
-              </p>
-            </section>
-          </div>
-
-          <div className="mt-12 pt-8 border-t flex flex-wrap gap-3">
-            <Button asChild variant="outline"><Link to="/legal/privacy">Politique de confidentialité</Link></Button>
-            <Button asChild variant="outline"><Link to="/legal/cookies">Politique des cookies</Link></Button>
-          </div>
-        </div>
-      </main>
-    </div>
-  );
+export default function Terms(){
+  return <LegalPage title="Conditions d’utilisation">
+    <h2>Votre espace</h2>
+    <p>DeepFlow permet de gérer vos tâches, habitudes, objectifs, études, journal et séances de concentration. Vous pouvez explorer l’interface avec des données d’exemple sans ouvrir de compte.</p>
+    <p>Le service est destiné aux personnes d’au moins 16 ans. Utilisez un seul compte par personne, une adresse e-mail accessible et un pseudonyme de votre choix. Gardez vos identifiants confidentiels et signalez tout accès suspect à <a href={"mailto:"+contact}>{contact}</a>.</p>
+    <h2>Utilisation autorisée</h2>
+    <p>Vous conservez les droits sur vos contenus. Vous devez disposer des autorisations nécessaires pour les importer. N’utilisez pas le service pour porter atteinte aux droits d’autrui, contourner les contrôles d’accès, revendre un accès ou perturber le service.</p>
+    <h2>Assistant et services connectés</h2>
+    <p>Gemini est une intelligence artificielle. Ses réponses peuvent être inexactes. Vérifiez notamment les dates et destinataires avant de confirmer une action. Les demandes d’IA sont limitées selon vos <Link to="/credits">crédits disponibles</Link>.</p>
+    <p>Les services Google sont facultatifs. Vous pouvez retirer leur accès dans <Link to="/connections">Connexions</Link>. Retirer cet accès ne supprime pas les copies déjà transférées.</p>
+    <h2>Accès et fermeture du compte</h2>
+    <p>Vous pouvez exporter vos données et demander la fermeture de votre compte depuis les <Link to="/settings">paramètres</Link>. Si vous avez un abonnement, sa résiliation et l’effacement des données sont deux démarches distinctes.</p>
+    <h2>Assistance et litiges</h2>
+    <p>En cas de difficulté, contactez <a href={"mailto:"+contact}>{contact}</a>. Le droit français s’applique sous réserve des protections impératives dont vous bénéficiez. Les juridictions compétentes sont déterminées par les règles applicables. Aucune clause ne limite vos garanties légales.</p>
+  </LegalPage>;
 }

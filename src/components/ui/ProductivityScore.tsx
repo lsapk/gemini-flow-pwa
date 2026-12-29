@@ -76,7 +76,7 @@ export function ProductivityScore() {
             className={`text-4xl font-bold ${getScoreColor(score)}`}
             initial={{ scale: 0 }}
             animate={{ scale: 1 }}
-            transition={{ type: "spring", duration: 0.6 }}
+            transition={{ type: "tween", duration: 0.2, ease: "easeOut" }}
             key={score}
           >
             {score}/100
@@ -115,7 +115,7 @@ export function ProductivityScore() {
                   key={badge}
                   initial={{ opacity: 0, y: 10 }}
                   animate={{ opacity: 1, y: 0 }}
-                  transition={{ delay: index * 0.1 }}
+                  transition={{ delay: Math.min(index, 6) * 0.03 }}
                 >
                   <Badge variant="secondary" className="text-xs">
                     {badge}

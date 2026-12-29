@@ -1,3 +1,4 @@
+import { LegalLinks, eraseLink, contact } from "./legal/LegalPage";
 import { useState, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTheme } from "next-themes";
@@ -17,11 +18,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import {
-  createCustomerPortal,
-  createCheckoutSession,
-  checkSubscriptionStatus,
-} from "@/services/billing";
+
 import { toast } from "sonner";
 export default function Settings() {
   const { user, signOut, resetPassword } = useAuth();
@@ -74,15 +71,6 @@ export default function Settings() {
       return result.data;
     },
   });
-  const subscription = useQuery({
-    queryKey: ["subscription", user?.id],
-    enabled: Boolean(user),
-    queryFn: async () => {
-      const result = await checkSubscriptionStatus();
-      if (result.error) throw new Error(result.error);
-      return result;
-    },
-  });
   const save = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setBusy(true);
@@ -110,52 +98,6 @@ export default function Settings() {
     } catch {
       setNotice(
         "Le profil n’a pas pu être enregistré. Vérifiez la connexion, puis réessayez.",
-      );
-    } finally {
-      setBusy(false);
-    }
-  };
-  const portal = async () => {
-    setBusy(true);
-    try {
-      const result = await createCustomerPortal();
-      if (result.error || !result.url)
-        throw new Error(
-          "Portail indisponible. Vérifiez qu’un abonnement Stripe est associé à votre compte.",
-        );
-      const target = new URL(result.url);
-      if (
-        target.protocol !== "https:" ||
-        target.hostname !== "billing.stripe.com"
-      )
-        throw new Error("URL de paiement invalide.");
-      window.location.assign(target.href);
-    } catch (error) {
-      toast.error(
-        error instanceof Error ? error.message : "Portail indisponible.",
-      );
-    } finally {
-      setBusy(false);
-    }
-  };
-  const checkout = async (plan: "basic" | "premium" | "ultimate") => {
-    setBusy(true);
-    try {
-      const result = await createCheckoutSession(plan);
-      if (result.error || !result.url)
-        throw new Error(
-          "Cette formule n’est pas disponible. Vérifiez la configuration Stripe.",
-        );
-      const target = new URL(result.url);
-      if (
-        target.protocol !== "https:" ||
-        target.hostname !== "checkout.stripe.com"
-      )
-        throw new Error("URL de paiement invalide.");
-      window.location.assign(target.href);
-    } catch (error) {
-      toast.error(
-        error instanceof Error ? error.message : "Paiement indisponible.",
       );
     } finally {
       setBusy(false);
@@ -222,7 +164,7 @@ export default function Settings() {
     }
   };
   return (
-    <div className="max-w-4xl space-y-7">
+    <div className="settings-view max-w-4xl space-y-5">
       <div className="page-intro">
         <p className="eyebrow mb-3">À VOTRE IMAGE</p>
         <h1 className="page-title">
@@ -246,7 +188,7 @@ export default function Settings() {
         ) : (
           <form onSubmit={save} className="space-y-4">
             <div className="space-y-2">
-              <Label htmlFor="display_name">Prénom ou pseudonyme</Label>
+              <Label htmlFor="display_name">Prénom ou pseudonyme (facultatif)</Label>
               <Input
                 id="display_name"
                 name="display_name"
@@ -258,7 +200,6 @@ export default function Settings() {
                 }
                 minLength={2}
                 maxLength={80}
-                required
               />
             </div>
             <div className="space-y-2">
@@ -332,54 +273,14 @@ export default function Settings() {
           </Button>
         )}
       </section>
-      <section className="panel p-6">
-        <h2 className="text-base font-semibold">Abonnement et crédits IA</h2>
-        <p className="mb-4 mt-2 text-sm text-muted-foreground">
-          {subscription.isLoading
-            ? "Vérification…"
-            : subscription.isError
-              ? "Abonnement non vérifiable actuellement."
-              : subscription.data?.subscribed
-                ? `Formule ${subscription.data.subscription_tier}`
-                : "Formule gratuite. Les formules payantes sont vérifiées par Stripe."}
-        </p>
-        <div className="flex flex-wrap gap-3">
-          <Button asChild variant="outline">
-            <Link to="/credits">Consulter mes crédits</Link>
-          </Button>
-          {subscription.data?.subscribed ? (
-            <Button
-              variant="outline"
-              onClick={() => void portal()}
-              disabled={busy}
-            >
-              Gérer dans Stripe
-            </Button>
-          ) : (
-            <>
-              {(["basic", "premium", "ultimate"] as const).map((plan) => (
-                <Button
-                  key={plan}
-                  variant="outline"
-                  disabled={busy}
-                  onClick={() => void checkout(plan)}
-                >
-                  Voir la formule {plan}
-                </Button>
-              ))}
-            </>
-          )}
-        </div>
-        <p className="mt-4 text-xs text-muted-foreground">
-          Le prix et la périodicité sont affichés sur Stripe avant toute
-          confirmation de paiement.
-        </p>
+      <section className="panel p-6 flex items-center justify-between flex-wrap gap-3">
+        <h2 className="font-semibold">DeepFlow gratuit</h2>
+        <Button asChild variant="outline"><Link to="/credits">Mes crédits IA</Link></Button>
       </section>
       <section className="panel p-6">
         <h2 className="text-base font-semibold">Compte et confidentialité</h2>
         <p className="my-3 text-sm leading-relaxed text-muted-foreground">
-          Vos clés Google et IA sont gérées côté serveur. L’assistant demande
-          votre accord avant d’inclure votre journal dans une analyse.
+          Gérez les services connectés et récupérez une copie de vos données.
         </p>
         <div className="flex flex-wrap gap-3">
           <Button asChild variant="outline">
@@ -416,6 +317,13 @@ export default function Settings() {
           sessions. Les données étudiantes disposent de leur propre export dans
           l’espace étudiant.
         </p>
+        <details className="rights-disclosure">
+          <summary>Demander la suppression de mon compte</summary>
+          <p>Exportez les données que vous souhaitez garder. Les copies déjà envoyées à Google doivent être gérées séparément.</p>
+          <p>Envoyez la demande depuis l’adresse de votre compte à {contact}. Le bouton ouvre votre messagerie. Aucun e-mail ne part automatiquement.</p>
+          <a href={eraseLink}>Préparer ma demande d’effacement ↗</a>
+        </details>
+        <LegalLinks/>
       </section>
       <div className="flex flex-wrap gap-3">
         <Button asChild variant="outline">
