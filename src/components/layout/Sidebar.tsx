@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Link, NavLink, useLocation } from "react-router-dom";
 import { ChevronDown, Settings2, ShieldCheck } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -29,7 +29,15 @@ export default function Sidebar({ preview, admin, userId }: { preview: boolean; 
       return Array.isArray(saved) ? saved.filter(x => typeof x === "string") : [];
     } catch { return []; }
   });
+  const pointer = useRef<{id:number; y:number; moving:boolean} | null>(null);
+  const swallowClick = useRef(false);
   const [drag, setDrag] = useState("");
+  const endDrag = () => {
+    pointer.current = null;
+    setDrag(""); setOver("");
+  };
+  const targetAt = (x:number,y:number) =>
+    document.elementFromPoint(x,y)?.closest<HTMLElement>("[data-move-path]")?.dataset.movePath;
   const [over, setOver] = useState("");
   const [notice, setNotice] = useState("");
   const links = navigationGroups.flatMap(group => group.items);
@@ -53,28 +61,42 @@ export default function Sidebar({ preview, admin, userId }: { preview: boolean; 
         key={path}
         to={path === homeItem.path ? home : path}
         end
-        draggable={items === links}
-        onDragStart={e => {
-          if(items !== links) return;
+        draggable={false}
+        data-move-path={items === links ? path : undefined}
+        data-moving={drag === path}
+        onPointerDown={e=>{
+          swallowClick.current=false;
+          if(items !== links || e.button !== 0 || !e.isPrimary || e.pointerType === "touch") return;
+          pointer.current={id:e.pointerId,y:e.clientY,moving:false};
+          e.currentTarget.setPointerCapture(e.pointerId);
+        }}
+        onPointerMove={e=>{
+          const press=pointer.current;
+          if(!press || press.id!==e.pointerId) return;
+          if(!press.moving && Math.abs(e.clientY-press.y)<5) return;
+          press.moving=true;
           setDrag(path);
-          e.dataTransfer.effectAllowed = "move";
-          e.dataTransfer.setData("text/plain",path);
+          const nav=e.currentTarget.closest("nav");
+          if(nav && e.clientY<45) nav.scrollTop-=14;
+          if(nav && e.clientY>window.innerHeight-45) nav.scrollTop+=14;
+          setOver(targetAt(e.clientX,e.clientY)||"");
         }}
-        onDragOver={e => {
-          if(!drag || items !== links) return;
-          e.preventDefault();
-          setOver(path);
-          const nav = e.currentTarget.closest("nav");
-          if(nav && e.clientY < 65) nav.scrollTop -= 14;
-          if(nav && e.clientY > window.innerHeight - 65) nav.scrollTop += 14;
+        onPointerUp={e=>{
+          const press=pointer.current;
+          if(!press || press.id!==e.pointerId) return;
+          if(press.moving || Math.abs(e.clientY-press.y)>=5){
+            const destination=targetAt(e.clientX,e.clientY);
+            swallowClick.current=true;
+            move(path,links.findIndex(link=>link.path===destination));
+          }
+          endDrag();
         }}
-        onDrop={e => {
-          if(!drag || items !== links) return;
-          e.preventDefault();
-          move(drag,index);
-          setDrag(""); setOver("");
+        onLostPointerCapture={endDrag}
+        onPointerCancel={endDrag}
+        onClick={e=>{
+          if(swallowClick.current && e.detail>0) e.preventDefault();
+          swallowClick.current=false;
         }}
-        onDragEnd={()=>{setDrag("");setOver("");}}
         onKeyDown={e => {
           if(items !== links || !e.altKey || !["ArrowUp","ArrowDown"].includes(e.key)) return;
           e.preventDefault();

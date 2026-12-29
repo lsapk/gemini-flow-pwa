@@ -172,8 +172,9 @@
 .capture a {display:grid;place-items:center;min-width:28px;min-height:36px}
 @media(max-width:480px){.workspace-header .flow-home .brand-word{display:none}}
 
-.deepflow-sidebar a[draggable=true] {cursor:grab}
-.deepflow-sidebar a[draggable=true]:active {cursor:grabbing}
+.deepflow-sidebar a[data-move-path] {cursor:grab;user-select:none;-webkit-user-drag:none}
+.deepflow-sidebar a[data-moving=true] {opacity:.55}
+.deepflow-sidebar a[data-move-path]:active {cursor:grabbing}
 .deepflow-sidebar .sidebar-link[data-drop=true] {box-shadow:inset 0 3px #8cffd2;background:#82f9d439}
 .agent {max-width:760px}
 .agent .capture {max-width:100%}
